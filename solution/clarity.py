@@ -1,8 +1,12 @@
-"""R2: the final is_clear decision, made in code from narrow checks.
+"""R2: clarity helpers.
 
-The LLM (or, on fallback, phrase rules) answers four yes/no questions. One fixed rule
-combines them. Two things deliberately never make a ticket unclear on their own:
-a missing ID (customer, bill, employee number) and the knowledge base having no answer.
+LLM path: the model decides is_clear and names an `unclear_reason`. Code overrides only two
+reasons, "only_identifier_missing" and "no_kb_answer", which turn an unclear verdict into
+clear (see analyzers/llm.py); it never makes a ticket unclear.
+
+Rules path (no LLM or LLM fallback): `checks_from_phrases` and `decide` judge clarity from
+phrase rules. A missing ID and the knowledge base having no answer never make a ticket
+unclear on their own. `REASON_TEXT` also supplies the default missing-information text.
 """
 import re
 

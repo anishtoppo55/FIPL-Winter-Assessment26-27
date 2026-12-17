@@ -19,12 +19,14 @@ Use ONLY the knowledge-base sources given. Cite only their IDs. If none of them 
 
 Decide:
 1. solvable: judge the TYPE of request, not whether the sources contain the answer. true for any problem or question about using or running the ERP system (errors, wrong or missing data, settings, permissions, jobs, printing, uploads, integrations), including genuine problems with no documented answer and requests to do something the process does not allow (the answer is then the correct process). Vagueness never makes a ticket unsolvable: a vague problem report ("nothing works", "pls check") is solvable=true and is_clear=false. false only for requests that are not support problems: new reports/screens/features, new projects, data migration projects, training, workshops or onboarding, pricing/licence/commercial questions, hardware faults outside the ERP.
-2. is_clear: false when a support person cannot choose ONE fix without first getting more information from the client. Typical cases: the description is vague ("not working", "pls check") with no symptom; the client says they do not have, or did not send, the file, sample, record or status that decides the cause; the sources show several possible causes for this symptom/error and the ticket lacks the detail that tells them apart; or a request is still undecided (topic, scope, numbers unknown). Do NOT mark a ticket unclear only because an ID (customer, bill, employee number) is missing when the symptom already points to one fix. An error code alone does not make a ticket clear. Judge clarity for every ticket, including non-support requests. If unclear, list the specific missing_information and write suggested_rewrite: the ticket as the client should have written it, with [placeholders] for unknown facts.
+2. is_clear: false when a support person cannot choose ONE fix without first getting more information from the client. Typical cases: the description is vague ("not working", "pls check") with no symptom; the client says they do not have, or did not send, the file, sample, record or status that decides the cause; the sources show several possible causes for this symptom/error and the ticket lacks the detail that tells them apart; or a request is still undecided (topic, scope, numbers unknown). Do NOT mark a ticket unclear only because an ID (customer, bill, employee number) is missing when the symptom already points to one fix. An error code alone does not make a ticket clear. Judge clarity for every ticket, including non-support requests. If unclear, list the specific missing_information and write suggested_rewrite: the ticket as the client should have written it, with [placeholders] for unknown facts. Judge is_clear from what the ticket says, not from whether the sources contain an answer: a specific problem with no matching source is is_clear=true with answer_found=false. unclear_reason: the main reason the ticket is unclear, or "none" when is_clear is true.
 3. requires_technical_team: true only if the fix needs a developer: database/data repair, code patch or hotfix, stuck or failed background job or service, server/integration fault, or a software defect (often "after the update" or a version number). false if a client, support or functional person can fix it through the application: settings, permissions/roles, master data, dates/periods, process steps. Sources resolved by a "developer" are strong evidence.
 4. public_summary and public_steps: safe for the client to read. For technical tickets, say only that it is a known/likely technical issue escalated to the technical team, plus safe interim advice. NEVER mention databases, tables, SQL, code, patches/hotfix IDs, servers, sessions, logs or internal fix steps there.
 5. root_cause_hypothesis and fix_steps: the developer fix, only when requires_technical_team is true (else empty).
 6. used_source_ids: the source IDs your answer relies on, most relevant first. Include the module note when it describes the flow or fix. If the ticket is unclear or has no exact match, still list the candidate sources a support person should read. For non-support requests, cite the past ticket that shows how a similar request was routed, if one is given. best_match_id: the single past ticket that is the same issue, or "" if none.
 """
+
+NOT_UNCLEAR_REASONS = {"only_identifier_missing", "no_kb_answer"}
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -33,6 +35,9 @@ RESPONSE_SCHEMA = {
         "solvable": {"type": "BOOLEAN"},
         "solvable_reason": {"type": "STRING"},
         "is_clear": {"type": "BOOLEAN"},
+        "unclear_reason": {"type": "STRING", "enum": ["none", "symptom_not_specific", "client_says_info_missing",
+                                                      "causes_not_separable", "request_undecided",
+                                                      "only_identifier_missing", "no_kb_answer"]},
         "missing_information": {"type": "ARRAY", "items": {"type": "STRING"}},
         "suggested_rewrite": {"type": "STRING"},
         "requires_technical_team": {"type": "BOOLEAN"},
@@ -46,7 +51,7 @@ RESPONSE_SCHEMA = {
         "used_source_ids": {"type": "ARRAY", "items": {"type": "STRING"}},
         "best_match_id": {"type": "STRING"},
     },
-    "required": ["module", "solvable", "solvable_reason", "is_clear", "missing_information", "suggested_rewrite",
+    "required": ["module", "solvable", "solvable_reason", "is_clear", "unclear_reason", "missing_information", "suggested_rewrite",
                  "requires_technical_team", "answer_found", "public_summary", "public_steps", "audience",
                  "root_cause_hypothesis", "fix_steps", "used_source_ids", "best_match_id"],
 }
@@ -133,6 +138,12 @@ class LLMAnalyzer:
             model=self.client.model,
         )
         a.signals.update({"best_match_id": _text(out.get("best_match_id")), "injection_flags": len(flags)})
+        # Clarity is about the ticket's information, not KB coverage: these two reasons never make
+        # a ticket unclear. The guard only turns unclear into clear, never the reverse.
+        reason = out.get("unclear_reason")
+        if not a.is_clear and reason in NOT_UNCLEAR_REASONS:
+            a.is_clear, a.missing_information, a.suggested_rewrite = True, [], None
+            a.signals["clarity_overridden"] = reason
         if out.get("_recovered_from"):
             a.signals["llm_output_recovered"] = out["_recovered_from"]
         a.cost_usd = self.client.cost(in_tok, out_tok)

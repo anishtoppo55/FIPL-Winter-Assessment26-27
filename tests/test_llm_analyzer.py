@@ -243,3 +243,22 @@ def test_unclear_without_missing_list_still_asks_client(retriever):
 def test_clear_ticket_has_no_missing_information(retriever):
     pred, _ = _run(retriever, is_clear=True, missing_information=["Employee ID"])
     assert pred["clarity"]["missing_information"] == []
+
+
+# Clarity reason guard (Stage 3 candidate) -------------------------------------
+
+def test_no_kb_answer_does_not_make_ticket_unclear(retriever):
+    pred, _ = _run(retriever, is_clear=False, unclear_reason="no_kb_answer", missing_information=["x"],
+                   requires_technical_team=False)
+    assert pred["clarity"]["is_clear"] is True and pred["clarity"]["missing_information"] == []
+    assert pred["debug"]["signals"]["clarity_overridden"] == "no_kb_answer"
+
+
+def test_real_unclear_reason_stays_unclear(retriever):
+    pred, _ = _run(retriever, is_clear=False, unclear_reason="symptom_not_specific", requires_technical_team=False)
+    assert pred["clarity"]["is_clear"] is False
+
+
+def test_missing_unclear_reason_keeps_model_verdict(retriever):
+    pred, _ = _run(retriever, is_clear=False, requires_technical_team=False)
+    assert pred["clarity"]["is_clear"] is False and "clarity_overridden" not in pred["debug"]["signals"]
