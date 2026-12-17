@@ -190,4 +190,35 @@ All three missed only `T-30011`. Vector search ranked the gold `T-10008` 14th, a
 
 ## 5. Robustness changes (18 Dec)
 
-Four general changes, prompted by methods seen in other designs, follow in section 6 once measured.
+Four general changes, all covered by tests in `tests/test_robustness.py`:
+
+1. **Developer-only text split.** 10 past tickets contain "Assigned developer only: …" in `solution`.
+   - `kb.split_solution` moves that text, and the resolution steps of developer tickets, into private fields. They are never indexed and never used in public fields.
+   - The LLM sees them only under a "DEVELOPER-ONLY fix" label.
+   - Internal identifiers from them (`VAL_LOCK`, `so-save-handler`, `HF-9.2.6-044`, …) are scrubbed from public text even on non-technical tickets.
+   - The index format is now version 2, and an old index is rejected.
+2. **Leakage guard.** `evaluate` exits with code 3 if a gold ticket's ID or description is in the index. Tested with `T-10001`. The practice set passes.
+3. **Conflicting-fix penalty.** Confidence is multiplied by 0.75 when past tickets with the same error code were fixed by a developer in one case and by support or functional staff in another. Fires on `T-30001` (`SAL-EINV-401`: `T-10004` by a developer, `T-10017` by support).
+4. **Developer-routing rule.** If every retrieved past ticket with the same error code needed a developer, the LLM cannot cancel developer routing.
+
+**Measured so far:**
+- Unit tests pass (60).
+- A rules-only run on both sets: no routing changes on practice, 0 privacy leaks.
+- A full Gemini run was **not** possible before the deadline. The free daily quota (500 requests per model) was used up by the evening's runs and resets at about 13:31 IST on 18 Dec. A second Google account was refused with HTTP 403 ("free tier is not available for this project").
+- The submitted `metrics.json` therefore comes from the Gemini run before these four changes (section 2.5).
+
+## 6. Groq GPT-OSS 20b (18 Dec)
+
+**Why tried:** Gemini's quota was used up.
+**Models available on the key:** `gpt-oss-120b` (tested in 2.8), `gpt-oss-20b`, and `qwen/qwen3.8-27b`. Qwen was rejected: the free plan caps it at 1,000 output tokens per minute, and its first strict-JSON test failed.
+**Fix needed:** strict mode returned HTTP 400 `json_validate_failed` when one field was missing. Groq returns the generated JSON with that error, so the client now uses it. Missing fields get safe defaults and all code checks still run (`llm_output_recovered` in debug). This happened on 5 of 36 tickets.
+
+| Set / model | solvability | clarity_f1 | routing_f1 | citation | cost | module | p95 | fallbacks |
+|---|---|---|---|---|---|---|---|---|
+| Practice, Gemini (submitted) | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
+| Practice, Groq 20b | 1.0 | 0.6154 | 1.0 | 0.8667 | 0.0003 | 0.95 | 1.8 s | 0 |
+| Extra, Gemini (2.4) | 0.9375 | 0.8571 | 1.0 / 0.8571 | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
+| Extra, Groq 20b | 0.875 | 0.7273 | 0.8571 | 0.7692 | 0.0002 | 0.75 | 9.8 s | 3 |
+
+20b sent a training request (`T-30008`) and a data-migration request (`T-30016`) to the AI instead of to a person, and asked for unnecessary details on specific tickets (`T-20018`, `T-20020`, `T-30014`).
+**Decision:** keep Gemini 3.5 Flash-Lite for the submitted metrics. It was about 6 times slower and 4 times more expensive, but better on clarity, solvability and citations.

@@ -121,6 +121,9 @@ class _BaseClient:
     def _parse(self, data: dict) -> tuple[dict, int, int]:
         raise NotImplementedError
 
+    def _recover(self, err: urllib.error.HTTPError) -> tuple[dict, int, int] | None:
+        return None
+
     def _retry_after(self, err: urllib.error.HTTPError) -> float | None:
         try:
             return float(err.headers.get("retry-after")) if err.headers else None
@@ -149,6 +152,9 @@ class _BaseClient:
                 break
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}"
+                recovered = self._recover(e)
+                if recovered is not None:
+                    return recovered
                 if e.code not in RETRYABLE or attempt >= 5:
                     raise LLMError(last) from e
                 backoff = self._retry_after(e) or backoff
@@ -194,6 +200,26 @@ class GroqClient(_BaseClient):
 
     def pace(self) -> float:
         return self.budget.pace()
+
+    def _recover(self, err):
+        """Strict mode returns HTTP 400 json_validate_failed when a field is missing, with the
+        generated JSON attached. If it parses to an object, use it: the analyzer fills missing
+        fields with safe defaults and code still applies every policy check."""
+        if err.code != 400:
+            return None
+        try:
+            body = json.loads(err.read().decode("utf-8", "ignore")).get("error", {})
+            if body.get("code") != "json_validate_failed":
+                return None
+            out = json.loads(body.get("failed_generation") or "")
+        except (ValueError, AttributeError):
+            return None
+        if not isinstance(out, dict):
+            return None
+        tokens = self.budget.estimate()
+        self.budget.record(tokens)  # usage is not reported on errors; count an estimate for pacing
+        out["_recovered_from"] = "json_validate_failed"
+        return out, int(tokens * 0.8), int(tokens * 0.2)
 
     def _build_request(self, system, user, schema):
         body = {

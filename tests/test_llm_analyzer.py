@@ -185,3 +185,31 @@ def test_provider_selection(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "other")
     with pytest.raises(ValueError):
         llm_mod.make_client()
+
+
+def test_groq_recovers_json_validate_failed(monkeypatch):
+    import io
+
+    import solution.llm as llm_mod
+
+    body = json.dumps({"error": {"code": "json_validate_failed", "failed_generation": json.dumps({"module": "finance"})}})
+
+    def fake_post(req, timeout):
+        raise llm_mod.urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(body.encode()))
+
+    monkeypatch.setattr(llm_mod, "_post", fake_post)
+    out, i, o = llm_mod.GroqClient(api_key="k").generate_json("s", "u", {"type": "OBJECT", "properties": {}})
+    assert out["module"] == "finance" and out["_recovered_from"] == "json_validate_failed"
+
+
+def test_groq_other_400_still_fails(monkeypatch):
+    import io
+
+    import solution.llm as llm_mod
+
+    def fake_post(req, timeout):
+        raise llm_mod.urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error":{"code":"invalid_request"}}'))
+
+    monkeypatch.setattr(llm_mod, "_post", fake_post)
+    with pytest.raises(LLMError):
+        llm_mod.GroqClient(api_key="k").generate_json("s", "u", {"type": "OBJECT", "properties": {}})

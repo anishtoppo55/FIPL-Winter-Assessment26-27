@@ -122,5 +122,7 @@ class LLMAnalyzer:
             model=self.client.model,
         )
         a.signals.update({"best_match_id": out.get("best_match_id") or "", "injection_flags": len(flags)})
+        if out.get("_recovered_from"):
+            a.signals["llm_output_recovered"] = out["_recovered_from"]
         a.cost_usd = self.client.cost(in_tok, out_tok)
         return a
