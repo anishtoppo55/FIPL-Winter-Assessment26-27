@@ -65,7 +65,7 @@ Command requirements:
 | `index`    | Must be repeatable: running it twice gives the same result.                                                                                                                                                                                                                                               |
 | `predict`  | The input lines follow `data/schema/ticket_input.schema.json`. Write exactly one output line per input ticket, with the same `ticket_id`. **Do not skip any ticket.** If a ticket fails, still write a line for it (for example with `visibility = "manual"`). Must work for any number of tickets.         |
 | `evaluate` | Reads a file in the same format as `practice_tickets.json` (a list of `{"input": ..., "gold": ...}` items), runs your system on every `input`, compares the result with `gold` and writes `metrics.json` (see [`validation/VALIDATION.md`](../validation/VALIDATION.md)).                                  |
-| `view`     | `--role` is one of `client`, `support`, `functional` or `developer`. `--user` and `--assigned-to` apply only to developers. The output is JSON containing **only** what that viewer may see (see [Developer fixes are private](../README.md#22-developer-fixes-are-private-r5) in the main README). The exact field names in the view are up to you. |
+| `view`     | `--role` is one of `client`, `support`, `functional` or `developer`. `--user` and `--assigned-to` apply only to developers. The output is JSON containing **only** what that viewer may see (see [Developer fixes are private](ASSIGNMENT.md#22-developer-fixes-are-private-r5) in the assignment brief). The exact field names in the view are up to you. |
 
 ## 4. Setup and tooling
 
