@@ -368,3 +368,13 @@ Live requests used in Stage 5: 50 (16 extra, 34 held-out).
 - Index: `env -u PYTHONPATH python3 -m solution index --tickets data/tickets/past_tickets.json`
 - Command: `env -u PYTHONPATH python3 -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json`
 - This single run is the official one, whatever its result. It will not be rerun or cherry-picked; if it has LLM fallbacks or provider errors, the user decides what happens next, and any new run is declared in writing first.
+
+### 10.6 Official run results (Stage 6)
+
+The declared run was executed once on commit `0fd52f2` (the declaration commit; it changes only this log relative to `dc29faf`). The index was rebuilt first (121 documents). All 20 tickets were processed by `gemini-3.1-flash-lite`, with no LLM fallbacks and no privacy audit problems.
+
+| solvability | clarity_f1 | routing_f1 | citation | avg_cost | p95 | max | under 15 s | module | fallbacks | privacy |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1.0 | 0.75 | 1.0 | 1.0 | 0.001 | 8.4 s | 8.5 s | 100% | 1.0 | 0 | 0 |
+
+The `submission/metrics.json` written by this run is byte-identical to the committed file, so the file did not change. p95 latency (8.4 s) is higher than the earlier 5.5 s; latency is not part of metrics.json, and every ticket finished under 15 s.
