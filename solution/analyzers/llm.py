@@ -56,8 +56,12 @@ def _format_source(hit: dict) -> str:
     d = hit["doc"]
     if d["source_type"] == "ticket":
         body = (f"subject: {d['subject']}\nreport: {d['text'].splitlines()[1] if len(d['text'].splitlines()) > 1 else ''}\n"
-                f"root cause: {d['root_cause']}\nsolution: {d['solution']}\nsteps: {'; '.join(d['resolution_steps'])}\n"
+                f"root cause: {d['root_cause']}\npublic solution: {d['solution']}\n"
+                f"public steps: {'; '.join(d.get('resolution_steps') or []) or '-'}\n"
                 f"error codes: {', '.join(d['error_codes']) or '-'}\nresolved by: {d['resolved_by_role']}")
+        if d.get("developer_fix") or d.get("developer_steps"):
+            body += ("\nDEVELOPER-ONLY fix (use only in root_cause_hypothesis/fix_steps, never in public text): "
+                     f"{d.get('developer_fix', '')} | {'; '.join(d.get('developer_steps') or [])}")
     else:
         body = d["text"]
     return f'<source id="{d["source_id"]}" type="{d["source_type"]}" module="{d["module"] or "unknown"}">\n{body}\n</source>'

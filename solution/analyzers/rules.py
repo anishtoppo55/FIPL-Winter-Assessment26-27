@@ -89,7 +89,8 @@ def analyze(ticket: dict, hits: list[dict]) -> Analysis:
         steps = ["Avoid repeating the failing action until the technical team confirms the fix."]
         audience = "client"
         root = top["doc"]["root_cause"] if strong else "Unknown; needs investigation by the technical team."
-        fix = top["doc"]["resolution_steps"] if strong else ["Investigate logs for the failing job or service."]
+        fix = (top["doc"].get("developer_steps") or top["doc"].get("resolution_steps")) if strong else \
+            ["Investigate logs for the failing job or service."]
     elif strong:
         summary, steps = top["doc"]["solution"], top["doc"]["resolution_steps"]
         audience = top["doc"]["resolved_by_role"] if top["doc"]["resolved_by_role"] in ("support", "functional") else "support"

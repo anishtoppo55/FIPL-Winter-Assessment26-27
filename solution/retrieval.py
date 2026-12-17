@@ -18,7 +18,7 @@ have has had will would should could just so as again any some all also there he
 
 TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
-INDEX_VERSION = 1
+INDEX_VERSION = 2  # 2: developer-only text split out of searchable/public fields
 K1, B = 1.5, 0.75
 ERROR_CODE_BOOST = 8.0
 

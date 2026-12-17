@@ -9,14 +9,18 @@ from pathlib import Path
 from solution import audit, metrics, privacy
 from solution.config import INDEX_FILE, RUNS_DIR, candidate_name, load_dotenv
 from solution.pipeline import Assistant, fallback_prediction
-from solution.retrieval import Retriever, build_index, load_index, save_index
+from solution.retrieval import INDEX_VERSION, Retriever, build_index, load_index, save_index
 
 
 def _assistant() -> Assistant:
     if not INDEX_FILE.exists():
         print(f"index not found at {INDEX_FILE}; run `python -m solution index` first", file=sys.stderr)
         sys.exit(2)
-    return Assistant(Retriever(load_index()))
+    index = load_index()
+    if index.get("version") != INDEX_VERSION:
+        print(f"index at {INDEX_FILE} is from an older version; run `python -m solution index` again", file=sys.stderr)
+        sys.exit(2)
+    return Assistant(Retriever(index))
 
 
 def cmd_index(args) -> int:
@@ -67,9 +71,26 @@ def cmd_predict(args) -> int:
     return 0
 
 
+def leaked_gold_tickets(items: list[dict], retriever: Retriever) -> list[str]:
+    """Gold tickets present in the knowledge base by ID or by identical description."""
+    kb_ids = retriever.valid_ids
+    kb_texts = {d["text"].split("\n")[1].strip().lower() for d in retriever.docs
+                if d["source_type"] == "ticket" and len(d["text"].split("\n")) > 1}
+    out = []
+    for it in items:
+        t = it["input"]
+        if t.get("ticket_id") in kb_ids or (t.get("description") or "").strip().lower() in kb_texts:
+            out.append(t.get("ticket_id"))
+    return out
+
+
 def cmd_evaluate(args) -> int:
     assistant = _assistant()
     items = json.loads(Path(args.gold).read_text(encoding="utf-8"))
+    leaked = leaked_gold_tickets(items, assistant.retriever)
+    if leaked:
+        print(f"refusing to evaluate: gold tickets found in the knowledge-base index: {leaked}", file=sys.stderr)
+        return 3
     preds = _predict_all(assistant, [(it["input"], it["input"].get("ticket_id")) for it in items])
     golds = [it["gold"] for it in items]
     result = {

@@ -16,25 +16,41 @@ ESCALATED_SUMMARY = "This looks like a technical issue. It has been escalated to
 ESCALATED_STEPS = ["Avoid repeating the failing action until the technical team confirms the fix."]
 
 
-def _leaks(text: str, technical: dict | None) -> bool:
-    if TECHNICAL_TERMS.search(text):
+def _leaks(text: str, technical: dict | None, secrets: list[str]) -> bool:
+    if TECHNICAL_TERMS.search(text) and technical:
+        return True
+    lowered = text.lower()
+    if any(term.lower() in lowered for term in secrets):
         return True
     if technical:
-        lowered = text.lower()
         for step in technical.get("fix_steps", []):
             if len(step) > 15 and step.lower() in lowered:
                 return True
     return False
 
 
-def scrub_public_solution(solution: dict | None, technical: dict | None) -> tuple[dict | None, bool]:
-    """For technical tickets, replace any public text that leaks fix details. Returns (solution, scrubbed?)."""
-    if solution is None or technical is None:
+def scrub_public_solution(solution: dict | None, technical: dict | None,
+                          secrets: list[str] | None = None) -> tuple[dict | None, bool]:
+    """Keep developer-fix details out of public text. Returns (solution, scrubbed?).
+
+    `secrets` are internal identifiers (tables, services, hotfix IDs) taken from the
+    developer-only part of the retrieved sources. Technical tickets with any leak get the
+    neutral escalation text; non-technical tickets lose only the leaking sentences/steps.
+    """
+    secrets = secrets or []
+    if solution is None:
         return solution, False
     public = " ".join([solution.get("summary", "")] + list(solution.get("steps", [])))
-    if not _leaks(public, technical):
+    if not _leaks(public, technical, secrets):
         return solution, False
-    return {"summary": ESCALATED_SUMMARY, "steps": list(ESCALATED_STEPS), "audience": solution.get("audience", "client")}, True
+    if technical is not None:
+        return {"summary": ESCALATED_SUMMARY, "steps": list(ESCALATED_STEPS),
+                "audience": solution.get("audience", "client")}, True
+    sentences = re.split(r"(?<=[.!?])\s+", solution.get("summary", ""))
+    summary = " ".join(x for x in sentences if not _leaks(x, None, secrets))
+    steps = [x for x in solution.get("steps", []) if not _leaks(x, None, secrets)]
+    return {"summary": summary or "A support person will review this ticket.", "steps": steps,
+            "audience": solution.get("audience", "client")}, True
 
 
 ROLES = ("client", "support", "functional", "developer")

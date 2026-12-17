@@ -22,6 +22,7 @@ UNCLEAR_CONFIDENCE_CAP = 0.4
 NO_ANSWER_CONFIDENCE_CAP = 0.25
 FALLBACK_CONFIDENCE_CAP = 0.35
 UNSURE_THRESHOLD = 0.4
+CONFLICT_PENALTY = 0.75  # same error code, past fixes by different roles
 
 
 def retrieve(retriever: Retriever, ticket: dict) -> list[dict]:
@@ -68,6 +69,8 @@ def confidence_score(a: Analysis, hits: list[dict]) -> tuple[float, dict]:
         conf, caps = min(conf, NO_ANSWER_CONFIDENCE_CAP), caps + ["no_known_answer"]
     if a.model.startswith("rules-fallback"):
         conf, caps = min(conf, FALLBACK_CONFIDENCE_CAP), caps + ["llm_failed"]
+    if _conflicting_fixes(hits):
+        conf, caps = conf * CONFLICT_PENALTY, caps + ["same_error_code_different_fixes"]
     parts = {"retrieval": round(r, 2), "best_match_agreement": agree, "routing_agreement": route_agree,
              "clarity": clear, "caps": caps}
     return round(conf, 2), parts
@@ -110,8 +113,36 @@ def _apply_module_rule(a: Analysis, ticket: dict) -> None:
         a.module = by_code
 
 
+def _code_matched_tickets(hits: list[dict]) -> list[dict]:
+    """Retrieved past tickets that share an error code with the new ticket."""
+    return [h for h in hits if h["doc"]["source_type"] == "ticket" and h["code_hits"]]
+
+
+def _apply_routing_rule(a: Analysis, hits: list[dict]) -> None:
+    """The LLM may not cancel developer routing when every past ticket with the same error
+    code needed a developer. It can still add developer routing on its own evidence."""
+    matched = _code_matched_tickets(hits)
+    if not a.solvable or a.requires_technical_team or not matched:
+        return
+    if all(h["doc"]["resolved_by_role"] == "developer" for h in matched):
+        top = matched[0]["doc"]
+        a.requires_technical_team = True
+        a.root_cause_hypothesis = a.root_cause_hypothesis or top["root_cause"] or None
+        a.fix_steps = a.fix_steps or list(top.get("developer_steps") or [])
+        a.solution_summary = "This matches a known technical issue. It has been escalated to the technical team."
+        a.solution_steps = []
+        a.signals["routing_overridden"] = f"error code matches developer fix {top['source_id']}"
+
+
+def _conflicting_fixes(hits: list[dict]) -> bool:
+    """Past tickets with the same error code were resolved by a developer AND by support/functional."""
+    roles = {h["doc"]["resolved_by_role"] == "developer" for h in _code_matched_tickets(hits)}
+    return len(roles) == 2
+
+
 def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set[str]) -> dict:
     _apply_module_rule(a, ticket)
+    _apply_routing_rule(a, hits)
     confidence, conf_parts = confidence_score(a, hits)
     routing = {"human_review": False, "reasons": []}
 
@@ -141,7 +172,8 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
                       else "We are not sure about this yet. ")
             summary = prefix + (summary or "No matching known issue was found.")
         solution = {"summary": summary, "steps": steps, "audience": a.audience}
-        solution, scrubbed = privacy.scrub_public_solution(solution, technical)
+        secrets = sorted({t for h in hits for t in h["doc"].get("secret_terms", [])})
+        solution, scrubbed = privacy.scrub_public_solution(solution, technical, secrets)
         if scrubbed:
             a.signals["public_solution_scrubbed"] = True
         visibility = "technical_restricted" if technical else "direct"
