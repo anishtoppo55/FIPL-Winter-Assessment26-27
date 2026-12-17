@@ -1,0 +1,537 @@
+[
+  {
+    "input": {
+      "ticket_id": "T-41001",
+      "created_at": "2026-12-02T09:15:00Z",
+      "client_id": "C-207",
+      "priority": "P3",
+      "module": "finance",
+      "subject": "Reconciliation shows no bank lines",
+      "description": "Statement for 1-7 Dec is loaded and the cash book has all the receipts, but the reconciliation screen lists nothing to match. Its search is set to value date; the bank's statement lines carry booking dates.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "finance",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "T-10030"
+      ],
+      "reference_solution": "The search date basis does not match the statement. Finance sets Date basis to Booking date for that statement range, refreshes and compares totals before matching.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41002",
+      "created_at": "2026-12-03T10:15:00Z",
+      "client_id": "C-214",
+      "priority": "P4",
+      "module": null,
+      "subject": "Returned drill still overdue",
+      "description": "A cordless drill was handed back on Monday and is in the tool cupboard, but its loan card still shows it overdue. Nobody recorded the hand-back on the card.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "inventory",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-INVENTORY"
+      ],
+      "reference_solution": "The storekeeper checks the drill is in the cupboard and records the actual hand-back on the loan card; the overdue flag then clears.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41003",
+      "created_at": "2026-12-04T11:15:00Z",
+      "client_id": "C-221",
+      "priority": "P3",
+      "module": "sales",
+      "subject": "Driver has no phone number on note",
+      "description": "Delivery note printed for this morning's dispatch has a blank contact phone. I checked the draft order and its delivery contact field is empty too.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "sales",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-SALES"
+      ],
+      "reference_solution": "Fill the delivery contact on the order, then print the delivery note again.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41004",
+      "created_at": "2026-12-05T12:15:00Z",
+      "client_id": "C-228",
+      "priority": "P2",
+      "module": "inventory",
+      "subject": "Goods receipt line locked",
+      "description": "PRC-GR-072 when saving the receipt for PO-7781 line 2. A receipt draft started last week by another storekeeper still holds that line; the draft was never posted.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "procurement",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "T-10046"
+      ],
+      "reference_solution": "Stores confirms the old draft has no posting and cancels it in the receipt drafts page, then refreshes the new receipt, checks the quantity and posts once.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41005",
+      "created_at": "2026-12-06T13:15:00Z",
+      "client_id": "C-235",
+      "priority": "P4",
+      "module": "hr_payroll",
+      "subject": "Badge prints full legal name",
+      "description": "New hire agreed with HR that her badge should say 'Venky', but the badge preview shows only her legal name. The preferred badge name on her employee card is blank.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "hr_payroll",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-HR_PAYROLL"
+      ],
+      "reference_solution": "HR enters the agreed badge name on the employee card and previews the badge again; the legal name stays unchanged.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41006",
+      "created_at": "2026-12-07T14:15:00Z",
+      "client_id": "C-242",
+      "priority": "P2",
+      "module": null,
+      "subject": "Scheduled reports never finish",
+      "description": "Since the weekend patch every scheduled export sits at Preparing with SYS-EXP-408. Downloading the same report by hand works straight away.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "other",
+      "requires_technical_team": true,
+      "relevant_source_ids": [
+        "T-10058"
+      ],
+      "reference_solution": "Developer fix required: the export job has lost its saved queue password. The assigned developer reloads it for the export worker and restarts it, then existing jobs are resumed and checked.",
+      "dev_cell": "A"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41007",
+      "created_at": "2026-12-08T15:15:00Z",
+      "client_id": "C-249",
+      "priority": "P3",
+      "module": "finance",
+      "subject": "Budget warning on every expense",
+      "description": "Since we copied budgets into 2027, every purchase coded to expense account 5120 shows a budget-exceeded warning. The 2027 budget for 5120 is 5,00,000 and only 1,20,000 has been used.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "finance",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Our notes and past tickets do not cover budget checks. Support should compare the copied 2027 budget lines for account 5120 with the check settings and escalate to functional if they look right.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41008",
+      "created_at": "2026-12-09T16:15:00Z",
+      "client_id": "C-256",
+      "priority": "P3",
+      "module": null,
+      "subject": "Move between bins asks for batch",
+      "description": "Moving stock between two bins in the same store now asks for a batch number for one paint item, but that item is not batch-tracked on its item card. Other items move normally; it began on 1 Dec.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "inventory",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "No documented answer. Support checks the item's tracking setting and recent changes to it, then escalates to functional with the item code.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41009",
+      "created_at": "2026-12-10T08:15:00Z",
+      "client_id": "C-263",
+      "priority": "P3",
+      "module": "sales",
+      "subject": "Commission report shows zero for one rep",
+      "description": "November commission report gives zero for one of our salespeople even though she is order owner on 14 invoiced orders. Everyone else shows amounts; her commission plan has been assigned since 1 Oct.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "sales",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Not covered by the knowledge base. Support checks her plan assignment and the report's owner filter, and escalates to functional with her name.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41010",
+      "created_at": "2026-12-11T09:15:00Z",
+      "client_id": "C-270",
+      "priority": "P3",
+      "module": "procurement",
+      "subject": "Framework order shows nothing left",
+      "description": "Our yearly blanket agreement with supplier S-311 is for 1,000 units. Three call-off orders of 100, 150 and 150 are posted, yet the agreement shows 0 remaining.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "procurement",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "No documented answer. Support compares the call-off quantities with the agreement's consumed total and escalates to functional with the agreement number.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41011",
+      "created_at": "2026-12-12T10:15:00Z",
+      "client_id": "C-277",
+      "priority": "P2",
+      "module": "finance",
+      "subject": "Gratuity provision missing allowance",
+      "description": "The November payroll run (not approved yet) calculates gratuity provision on basic pay only for staff at our Nashik site. Other sites include dearness allowance, which is what our policy says.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "hr_payroll",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Not covered by the knowledge base. Compare the Nashik site's gratuity pay rule with another site's before approval, and confirm the policy with HR before changing it.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41012",
+      "created_at": "2026-12-13T11:15:00Z",
+      "client_id": "C-284",
+      "priority": "P2",
+      "module": "inventory",
+      "subject": "Stock ledger times out",
+      "description": "Since the 9.2.6 update the stock ledger report fails with INV-RPT-504 for any date range longer than one month. One-month ranges work, for every store and every user.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": true,
+      "module": "inventory",
+      "requires_technical_team": true,
+      "relevant_source_ids": [],
+      "reference_solution": "No documented fix. The failure started with an update and affects all users above a size threshold, so it goes to a developer; meanwhile users run month-sized ranges.",
+      "dev_cell": "B"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41013",
+      "created_at": "2026-12-14T12:15:00Z",
+      "client_id": "C-291",
+      "priority": "P2",
+      "module": "sales",
+      "subject": "Order not going ahead",
+      "description": "A regular customer's order won't move forward. I think it is about what they still owe us but not sure.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "sales",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-SALES",
+        "T-10003",
+        "T-10016"
+      ],
+      "reference_solution": "Ask for the order number, the exact message and whether the customer has paid recently. If the credit check blocks it, the credit controller reviews it; if a payment was received, finance matches it first.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41014",
+      "created_at": "2026-12-01T13:15:00Z",
+      "client_id": "C-298",
+      "priority": "P2",
+      "module": "hr_payroll",
+      "subject": "Salary credited to old account",
+      "description": "An employee says this month's salary went to his previous bank account. I don't know whether the bank file has already gone to the bank or when his account was changed.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "hr_payroll",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "T-10021"
+      ],
+      "reference_solution": "Ask for the run status, whether the bank file was sent, and the date the account changed. Payroll must check if the file was sent before replacing anything.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41015",
+      "created_at": "2026-12-02T14:15:00Z",
+      "client_id": "C-305",
+      "priority": "P3",
+      "module": "inventory",
+      "subject": "Thinking of allowing minus stock",
+      "description": "Stores may want stock to go below zero for a while because receipts are late. We haven't decided which store, and finance hasn't been asked yet.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "inventory",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "T-10014"
+      ],
+      "reference_solution": "Ask which store and for how long. Allowing negative stock needs the finance head's written approval; support then changes the choice only for the agreed store.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41016",
+      "created_at": "2026-12-03T15:15:00Z",
+      "client_id": "C-312",
+      "priority": "P2",
+      "module": "sales",
+      "subject": "SAL-EINV-401 on bills",
+      "description": "SAL-EINV-401 on our bills today. Haven't checked the saved portal login or anything else.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "sales",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "T-10004",
+        "T-10017"
+      ],
+      "reference_solution": "Ask whether the portal password changed and whether the saved login tests fine. A changed password is a support fix; if the login works and the token service is stopped, it goes to the assigned developer.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41017",
+      "created_at": "2026-12-04T16:15:00Z",
+      "client_id": "C-319",
+      "priority": "P3",
+      "module": "procurement",
+      "subject": "approval screen",
+      "description": "please look at the purchase approval screen",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "procurement",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-PROCUREMENT",
+        "T-10005",
+        "T-10018"
+      ],
+      "reference_solution": "Ask for the order number and what the screen shows. Check the approval history to see whose turn it is; the fix depends on whether that person has left, is missing or simply has not acted.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41018",
+      "created_at": "2026-12-05T08:15:00Z",
+      "client_id": "C-326",
+      "priority": "P3",
+      "module": "hr_payroll",
+      "subject": "New joiner pay wrong",
+      "description": "First salary of a new joiner is wrong. I don't have her joining date or the pay plan details with me.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "hr_payroll",
+      "requires_technical_team": false,
+      "relevant_source_ids": [
+        "MOD-HR_PAYROLL",
+        "T-10007",
+        "T-10020"
+      ],
+      "reference_solution": "Ask for the joining date, the pay plan start date and what is wrong (zero, full month, partial). Then check the plan start date and the site's first-month pay choice with HR approval.",
+      "dev_cell": "C"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41019",
+      "created_at": "2026-12-06T09:15:00Z",
+      "client_id": "C-333",
+      "priority": "P2",
+      "module": "finance",
+      "subject": "GST figures",
+      "description": "GST numbers look off again on last month's report. Please check.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "finance",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Ask which report, which figures differ and from what. The knowledge base has no tax report guidance, so escalate once details arrive.",
+      "dev_cell": "D"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41020",
+      "created_at": "2026-12-07T10:15:00Z",
+      "client_id": "C-340",
+      "priority": "P3",
+      "module": "procurement",
+      "subject": "Freight spread looks odd",
+      "description": "Freight seems to be spread wrongly over some import receipts. I don't have the freight bill or the receipt numbers handy.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "procurement",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Ask for the freight bill, the affected receipts and the expected split. No documented answer, so escalate to functional with those details.",
+      "dev_cell": "D"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41021",
+      "created_at": "2026-12-08T11:15:00Z",
+      "client_id": "C-347",
+      "priority": "P4",
+      "module": "sales",
+      "subject": "One bill or separate bills?",
+      "description": "A customer may want separate invoices per delivery address, or maybe one combined bill each month. They haven't decided yet. How should we set it up?",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "sales",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Wait for the customer's decision on the billing pattern; the knowledge base has no setup guidance, so pass the decided requirement to functional.",
+      "dev_cell": "D"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41022",
+      "created_at": "2026-12-09T12:15:00Z",
+      "client_id": "C-354",
+      "priority": "P3",
+      "module": "inventory",
+      "subject": "INV-RO-118",
+      "description": "Reorder suggestions give INV-RO-118. Not sure what it means.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "inventory",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Ask for the store, items and when it appears. The code is not in the knowledge base, so escalate with those details.",
+      "dev_cell": "D"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41023",
+      "created_at": "2026-12-10T13:15:00Z",
+      "client_id": "C-361",
+      "priority": "P3",
+      "module": "hr_payroll",
+      "subject": "leave encashment",
+      "description": "leave encashment screen, please look",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "hr_payroll",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Ask what the user tried and what the screen shows. No documented answer exists for leave encashment.",
+      "dev_cell": "D"
+    }
+  },
+  {
+    "input": {
+      "ticket_id": "T-41024",
+      "created_at": "2026-12-11T14:15:00Z",
+      "client_id": "C-368",
+      "priority": "P3",
+      "module": null,
+      "subject": "Approval mails stopped",
+      "description": "Approval emails have stopped for some users. Not sure which users or since when.",
+      "attachments_text": null
+    },
+    "gold": {
+      "solvable_by_ai": true,
+      "is_clear": false,
+      "module": "other",
+      "requires_technical_team": false,
+      "relevant_source_ids": [],
+      "reference_solution": "Ask which users, which documents and since when. No documented answer, so escalate once details arrive.",
+      "dev_cell": "D"
+    }
+  }
+]
