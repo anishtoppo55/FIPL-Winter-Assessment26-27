@@ -1,71 +1,153 @@
 """Per-ticket pipeline: retrieve -> analyze -> apply policy in code -> validate -> telemetry.
 
 Analyzer output is treated as a proposal. Everything that must be guaranteed
-(visibility, privacy, valid citations, schema, never skipping a ticket) is decided here.
+(visibility, privacy, valid citations, schema, never skipping a ticket, unclear-ticket
+policy, confidence) is decided here in code.
 """
+import os
 import time
 import traceback
 
-from solution import kb, privacy, schema
-from solution.analyzers import Analysis
-from solution.analyzers import rules
+from solution import kb, privacy, safety, schema
+from solution.analyzers import Analysis, rules
 from solution.retrieval import Retriever
 
-TOP_K = 6
+TOP_TICKETS = 6
+TOP_NOTES = 2
+
+# R2 policy: unclear tickets get a tentative answer, low confidence, a list of what the
+# client should add, AND are routed to a person for follow-up.
+UNCLEAR_CONFIDENCE_CAP = 0.4
+NO_ANSWER_CONFIDENCE_CAP = 0.25
+FALLBACK_CONFIDENCE_CAP = 0.35
+UNSURE_THRESHOLD = 0.4
 
 
-def confidence_score(a: Analysis, hits: list[dict]) -> float:
-    """Evidence-based confidence (R7), not model self-report.
+def retrieve(retriever: Retriever, ticket: dict) -> list[dict]:
+    """Past tickets and module-note chunks are ranked separately so notes are never crowded out."""
+    text = kb.ticket_text(ticket)
+    return retriever.search(text, k=TOP_TICKETS, source_type="ticket") + \
+        retriever.search(text, k=TOP_NOTES, source_type="module_note")
 
-    Phase-1 version: retrieval strength x ticket clarity, capped when no known answer.
+
+def _retrieval_strength(hits: list[dict]) -> float:
+    top = next((h for h in hits if h["doc"]["source_type"] == "ticket"), None)
+    if not top:
+        return 0.0
+    if top["code_hits"]:
+        return 1.0
+    return min(top["score"] / rules.STRONG_MATCH, 1.0) * 0.85
+
+
+def confidence_score(a: Analysis, hits: list[dict]) -> tuple[float, dict]:
+    """R7: confidence from evidence, not model self-report.
+
+    Components (each 0..1): retrieval strength of the best past ticket; whether the
+    model's chosen best match is also the top retrieved ticket (two independent signals
+    agreeing); whether the neighbours' resolved_by_role agrees with the routing decision;
+    ticket clarity. Then hard caps for unclear / no-answer / fallback cases.
     """
     if not a.solvable:
-        return 0.0
-    top = next((h for h in hits if h["doc"]["source_type"] == "ticket"), None)
-    retrieval = 0.0 if not top else (0.9 if top["code_hits"] else min(top["score"] / 20.0, 0.85))
-    conf = retrieval * (1.0 if a.is_clear else 0.6)
+        return 0.0, {"reason": "not handled by AI"}
+    tickets = [h for h in hits if h["doc"]["source_type"] == "ticket"]
+    r = _retrieval_strength(hits)
+    best = a.signals.get("best_match_id") or ""
+    agree = 1.0 if tickets and best == tickets[0]["doc"]["source_id"] else (0.5 if best in {h["doc"]["source_id"] for h in tickets[:3]} else 0.0)
+    if "best_match_id" not in a.signals:  # rule analyzer: top hit is its match by construction
+        agree = 1.0 if a.has_known_answer else 0.0
+    neighbour_dev = bool(tickets) and tickets[0]["doc"]["resolved_by_role"] == "developer"
+    route_agree = 1.0 if neighbour_dev == a.requires_technical_team else 0.0
+    clear = 1.0 if a.is_clear else 0.0
+
+    conf = 0.1 + 0.4 * r + 0.25 * agree + 0.1 * route_agree + 0.15 * clear
+    caps = []
+    if not a.is_clear:
+        conf, caps = min(conf, UNCLEAR_CONFIDENCE_CAP), caps + ["unclear"]
     if not a.has_known_answer:
-        conf = min(conf, 0.3)
-    return round(conf, 2)
+        conf, caps = min(conf, NO_ANSWER_CONFIDENCE_CAP), caps + ["no_known_answer"]
+    if a.model.startswith("rules-fallback"):
+        conf, caps = min(conf, FALLBACK_CONFIDENCE_CAP), caps + ["llm_failed"]
+    parts = {"retrieval": round(r, 2), "best_match_agreement": agree, "routing_agreement": route_agree,
+             "clarity": clear, "caps": caps}
+    return round(conf, 2), parts
+
+
+def solvable_confidence(a: Analysis, ticket: dict) -> float:
+    """Agreement between the model and the independent out-of-scope rule."""
+    rule_out_of_scope = rules._matches(rules.OUT_OF_SCOPE_PATTERNS, kb.ticket_text(ticket))
+    return 0.9 if rule_out_of_scope == (not a.solvable) else 0.6
 
 
 def _citations(a: Analysis, hits: list[dict], valid_ids: set[str]) -> list[dict]:
-    """Only IDs that exist in the knowledge base AND were retrieved for this ticket are kept."""
+    """R3: keep only IDs that exist in the knowledge base AND were retrieved for this ticket."""
     by_id = {h["doc"]["source_id"]: h for h in hits}
-    top_score = max((h["score"] for h in hits), default=1.0) or 1.0
     out, seen = [], set()
-    for sid in a.cited_ids:
+    wanted = list(a.cited_ids)
+    best = a.signals.get("best_match_id")
+    if best and best not in wanted:
+        wanted.insert(0, best)
+    for sid in wanted:
         if sid in seen or sid not in valid_ids or sid not in by_id:
             continue
         seen.add(sid)
         h = by_id[sid]
+        same_type_top = max(x["score"] for x in hits if x["doc"]["source_type"] == h["doc"]["source_type"]) or 1.0
         out.append({
             "source_type": h["doc"]["source_type"],
             "id": sid,
-            "relevance": round(min(h["score"] / top_score, 1.0), 2),
+            "relevance": round(min(h["score"] / same_type_top, 1.0), 2),
             "quote": (h["doc"].get("subject") or h["doc"]["text"])[:200] or None,
         })
     return out
 
 
+def _apply_module_rule(a: Analysis, ticket: dict) -> None:
+    """An ERP error-code prefix (FIN-, INV-, ...) is a deterministic module signal and wins."""
+    by_code = kb.module_from_codes(kb.extract_error_codes(kb.ticket_text(ticket)))
+    if by_code and by_code != a.module:
+        a.signals["module_overridden"] = f"{a.module}->{by_code}"
+        a.module = by_code
+
+
 def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set[str]) -> dict:
+    _apply_module_rule(a, ticket)
+    confidence, conf_parts = confidence_score(a, hits)
+    routing = {"human_review": False, "reasons": []}
+
     if not a.solvable:
         visibility, solution, technical = "manual", None, None
+        routing = {"human_review": True, "reasons": ["not a support problem"]}
     else:
         technical = None
         if a.requires_technical_team:
             technical = {
                 "root_cause_hypothesis": a.root_cause_hypothesis or "Unknown; needs investigation.",
-                "fix_steps": list(a.fix_steps),
+                "fix_steps": list(a.fix_steps) or ["Investigate; no documented fix in the knowledge base."],
                 "affected_components": list(a.affected_components),
             }
-        solution = {"summary": a.solution_summary, "steps": list(a.solution_steps), "audience": a.audience}
-        solution, _ = privacy.scrub_public_solution(solution, technical)
+        summary, steps = a.solution_summary, list(a.solution_steps)
+        if not a.is_clear:
+            routing["human_review"] = True
+            routing["reasons"].append("unclear ticket")
+            if a.missing_information:
+                steps.insert(0, "Please send us: " + "; ".join(a.missing_information) + ".")
+            steps.append("A support person will follow up on this ticket.")
+        if not a.has_known_answer:
+            routing["human_review"] = True
+            routing["reasons"].append("no matching answer in the knowledge base")
+        if confidence < UNSURE_THRESHOLD or not a.is_clear:
+            prefix = ("Possible answer, to be confirmed once we have the details below. " if a.is_clear is False
+                      else "We are not sure about this yet. ")
+            summary = prefix + (summary or "No matching known issue was found.")
+        solution = {"summary": summary, "steps": steps, "audience": a.audience}
+        solution, scrubbed = privacy.scrub_public_solution(solution, technical)
+        if scrubbed:
+            a.signals["public_solution_scrubbed"] = True
         visibility = "technical_restricted" if technical else "direct"
 
     return {
         "ticket_id": ticket["ticket_id"],
-        "solvable_by_ai": {"value": a.solvable, "confidence": 0.7, "reason": a.solvable_reason[:400]},
+        "solvable_by_ai": {"value": a.solvable, "confidence": solvable_confidence(a, ticket), "reason": a.solvable_reason[:400]},
         "clarity": {
             "is_clear": a.is_clear,
             "missing_information": list(a.missing_information),
@@ -78,8 +160,10 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
         "technical_solution": technical,
         "citations": _citations(a, hits, valid_ids),
         "similar_ticket_ids": [h["doc"]["source_id"] for h in hits if h["doc"]["source_type"] == "ticket"][:3],
-        "confidence": confidence_score(a, hits),
+        "confidence": confidence,
+        "routing": routing,
         "telemetry": {},
+        "debug": {"confidence_parts": conf_parts, "signals": a.signals},
     }
 
 
@@ -97,14 +181,24 @@ def fallback_prediction(ticket_id: str, reason: str) -> dict:
         "citations": [],
         "similar_ticket_ids": [],
         "confidence": 0.0,
+        "routing": {"human_review": True, "reasons": ["processing failed"]},
         "telemetry": {},
     }
 
 
+def default_analyzer():
+    """ANALYZER=rules forces the baseline; otherwise Gemini when a key is configured."""
+    from solution.llm import GeminiClient
+    if os.environ.get("ANALYZER", "llm") == "rules" or not GeminiClient().available:
+        return rules.analyze
+    from solution.analyzers.llm import LLMAnalyzer
+    return LLMAnalyzer()
+
+
 class Assistant:
-    def __init__(self, retriever: Retriever, analyzer=rules.analyze):
+    def __init__(self, retriever: Retriever, analyzer=None):
         self.retriever = retriever
-        self.analyzer = analyzer
+        self.analyzer = analyzer or default_analyzer()
 
     def predict(self, ticket: dict) -> dict:
         start = time.perf_counter()
@@ -114,11 +208,12 @@ class Assistant:
             errs = schema.ticket_errors(ticket)
             if errs:
                 raise ValueError(f"invalid ticket: {errs[0]}")
-            hits = self.retriever.search(kb.ticket_text(ticket), k=TOP_K)
+            hits = retrieve(self.retriever, ticket)
             a = self.analyzer(ticket, hits)
             pred = build_prediction(ticket, a, hits, self.retriever.valid_ids)
-            pred["debug"] = {"retrieval": [{"id": h["doc"]["source_id"], "score": h["score"],
-                                            "code_hits": h["code_hits"]} for h in hits]}
+            pred["debug"]["retrieval"] = [{"id": h["doc"]["source_id"], "score": h["score"],
+                                           "code_hits": h["code_hits"]} for h in hits]
+            pred["debug"]["injection_flags"] = len(safety.detect_injection(kb.ticket_text(ticket)))
         except Exception as exc:  # never skip a ticket
             pred = fallback_prediction(ticket_id, type(exc).__name__)
             pred["debug"] = {"error": "".join(traceback.format_exception_only(type(exc), exc)).strip()}
@@ -127,7 +222,7 @@ class Assistant:
             "latency_ms": round((time.perf_counter() - start) * 1000, 1),
             "input_tokens": a.input_tokens if a else 0,
             "output_tokens": a.output_tokens if a else 0,
-            "cost_usd": 0.0,
+            "cost_usd": round(a.cost_usd, 6) if a else 0.0,
             "model": a.model if a else "none",
         }
         errs = schema.prediction_errors(pred)

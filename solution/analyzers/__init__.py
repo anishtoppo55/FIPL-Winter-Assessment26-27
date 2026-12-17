@@ -26,3 +26,5 @@ class Analysis:
     input_tokens: int = 0
     output_tokens: int = 0
     model: str = "rules-baseline"
+    cost_usd: float = 0.0
+    signals: dict = field(default_factory=dict)  # extra evidence for confidence/debug (best match, errors, flags)

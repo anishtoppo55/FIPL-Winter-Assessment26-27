@@ -3,6 +3,7 @@ import json
 import pytest
 
 from solution import cli
+from solution.analyzers import rules
 from solution.config import DEFAULT_TICKETS
 from solution.pipeline import Assistant
 from solution.retrieval import Retriever, build_index
@@ -11,7 +12,7 @@ from solution.schema import prediction_errors
 
 @pytest.fixture(scope="module")
 def assistant():
-    return Assistant(Retriever(build_index(DEFAULT_TICKETS)))
+    return Assistant(Retriever(build_index(DEFAULT_TICKETS)), analyzer=rules.analyze)
 
 
 def _ticket(tid="T-99001", subject="Bill cannot post", description="FIN-AP-217 when posting an old bill."):
@@ -60,7 +61,7 @@ def test_predict_writes_one_line_per_input(tmp_path, monkeypatch):
              json.dumps(_ticket("T-99012"))]
     inp, out = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
     inp.write_text("\n".join(lines), encoding="utf-8")
-    monkeypatch.setattr(cli, "_assistant", lambda: Assistant(Retriever(build_index(DEFAULT_TICKETS))))
+    monkeypatch.setattr(cli, "_assistant", lambda: Assistant(Retriever(build_index(DEFAULT_TICKETS)), analyzer=rules.analyze))
     cli.main(["predict", "--input", str(inp), "--output", str(out)])
     rows = [json.loads(l) for l in out.read_text().splitlines()]
     assert [r["ticket_id"] for r in rows] == ["T-99010", "UNKNOWN-LINE-2", "T-99011", "T-99012"]

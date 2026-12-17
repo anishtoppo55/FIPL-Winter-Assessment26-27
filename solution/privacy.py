@@ -75,6 +75,10 @@ def render_view(pred: dict, role: str, user: str | None = None, assigned_to: str
         return view
 
     # Internal staff (support, functional, any developer).
+    routing = pred.get("routing") or {}
+    if routing.get("human_review"):
+        view["human_review"] = {"required": True, "reasons": list(routing.get("reasons", []))}
+        view["missing_information"] = list((pred.get("clarity") or {}).get("missing_information", []))
     view["status"] = "technical" if technical else "solution_available"
     view["is_technical"] = technical
     view["solution"] = _public_solution(solution)

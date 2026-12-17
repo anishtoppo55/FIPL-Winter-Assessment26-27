@@ -1,7 +1,9 @@
 """Command line: index, predict, evaluate, view (see docs/BUILD.md)."""
 import argparse
 import json
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from solution import metrics, privacy
@@ -43,14 +45,23 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def _predict_all(assistant: Assistant, tickets: list) -> list[dict]:
+    """Run tickets in parallel (WORKERS env), keeping input order. Each ticket times itself."""
+    def one(item):
+        ticket, tid = item
+        if ticket is None:
+            pred = fallback_prediction(str(tid), "unreadable input line")
+            pred["telemetry"] = {"latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "none"}
+            return pred
+        return assistant.predict(ticket)
+    workers = max(1, int(os.environ.get("WORKERS", "1")))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(one, tickets))
+
+
 def cmd_predict(args) -> int:
     assistant = _assistant()
-    preds = []
-    for ticket, tid in _read_jsonl(Path(args.input)):
-        pred = assistant.predict(ticket) if ticket is not None else fallback_prediction(str(tid), "unreadable input line")
-        if ticket is None:
-            pred["telemetry"] = {"latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "none"}
-        preds.append(pred)
+    preds = _predict_all(assistant, list(_read_jsonl(Path(args.input))))
     _write_jsonl(Path(args.output), preds)
     print(f"wrote {len(preds)} predictions -> {args.output}")
     return 0
@@ -59,7 +70,7 @@ def cmd_predict(args) -> int:
 def cmd_evaluate(args) -> int:
     assistant = _assistant()
     items = json.loads(Path(args.gold).read_text(encoding="utf-8"))
-    preds = [assistant.predict(it["input"]) for it in items]
+    preds = _predict_all(assistant, [(it["input"], it["input"].get("ticket_id")) for it in items])
     golds = [it["gold"] for it in items]
     result = {
         "schema_version": "1.0",
