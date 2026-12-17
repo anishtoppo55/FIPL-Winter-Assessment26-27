@@ -1,7 +1,6 @@
 """Keyword retrieval: a small BM25 implementation plus an exact error-code boost.
 
-Pure Python so the index is deterministic and needs no downloads. Phase 2 adds
-vector search on top of this.
+Pure Python so the index is deterministic and needs no downloads.
 """
 import json
 import math

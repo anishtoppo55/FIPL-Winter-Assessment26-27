@@ -85,8 +85,15 @@ solution/
   audit.py            checks every prediction for developer-fix leaks to unauthorised viewers
   llm.py              stdlib Gemini + Groq REST clients: strict JSON schema, hard deadline, retry,
                       rate limiter, token-per-minute pacing, token usage
+  clarity.py          phrase rules for clarity on the no-LLM path; default missing-information text
+  metrics.py          the official metric definitions (validation/VALIDATION.md)
+  schema.py           input/output checks using the official validator
+  config.py           paths and .env loading
+  embeddings.py       experiment only (docs/EXPERIMENTS.md 2.9), not in the pipeline
 ```
 
-Access control is enforced in `privacy.render_view` and depends only on `--role`, `--user` and `--assigned-to`. The ticket text has no effect on what a viewer can see.
+Access control is enforced in `privacy.render_view` and depends only on `--role`, `--user` and `--assigned-to`. The ticket text has no effect on what a viewer can see. On a technical ticket the client sees the escalation status and the normal (scrubbed) solution, never the developer fix.
 
-The practice tickets are used only for evaluation. They are never indexed, and no answers are hardcoded for ticket IDs or ticket texts.
+An answer that cites no valid retrieved source is treated as "no known answer": low confidence and human review. Bad input lines, records without `ticket_id` (`UNKNOWN-LINE-n`) and invalid LLM answers each still produce exactly one output row.
+
+The practice tickets are never indexed, and no answers are hardcoded for ticket IDs or ticket texts. Their misses were also used for error analysis that shaped the prompt and the fallback phrase rules, so they are not an unseen test set. `tests/data/clarity_dev_tickets.json` holds 24 further labelled tickets used to study clarity (docs/EXPERIMENTS.md section 10).

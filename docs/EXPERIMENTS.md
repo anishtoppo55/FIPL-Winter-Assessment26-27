@@ -2,7 +2,7 @@
 
 A record of what was built, what was tried, the measured results and which option was kept. All numbers come from `python -m solution evaluate` runs; per-ticket details were written to `runs/` (gitignored). The submitted results are in section 7; the full timeline is in section 9.
 
-- **Practice set**: `data/tickets/practice_tickets.json`, 20 tickets (6 unclear, 4 need a developer, 15 with gold sources). Used only for evaluation and never indexed.
+- **Practice set**: `data/tickets/practice_tickets.json`, 20 tickets (6 unclear, 4 need a developer, 15 with gold sources). Never indexed and no answers are hardcoded, but its misses were also used for error analysis that shaped the prompt and the fallback phrase rules, so it is not an unseen test set.
 - **Extra set**: `tests/data/extra_tickets.json`, 16 tickets with gold labels written for this project (vague, Hinglish, out-of-scope, prompt injection, no known answer). Not part of the knowledge base. Prompt changes after phase 5 were checked against it, so it is no longer completely unseen.
 - The sets are small: one ticket moves `solvability_accuracy` by 0.05, and `technical_routing_f1` rests on 4 positive tickets. Differences of one ticket are noise.
 
@@ -270,6 +270,8 @@ The practice set was run twice with 3.1 Flash-Lite and gave identical metrics bo
 | 5 | Developer-text split, leakage guard, conflicting-fix penalty, routing rule | — | — | Kept |
 | 6 | Groq GPT-OSS 20b | 0.6154 | 0.7273 | Rejected |
 | 7 | **Gemini 3.1 Flash-Lite** | **0.75** | **1.0** | **Final model; submitted `metrics.json`** |
+| 10 | Hardening fixes F1–F8 | 0.75 | 1.0 | Kept (gate passed) |
+| 10 | Clarity `unclear_reason` guard | — (not gated) | — (not gated) | Rejected on the dev fixtures |
 
 **Current state of the repository (commit after section 7):**
 
@@ -287,4 +289,52 @@ The practice set was run twice with 3.1 Flash-Lite and gave identical metrics bo
 - **Same run:** p95 latency 5.5 s (slowest ticket 6.0 s), 0 LLM fallbacks, 0 privacy problems, module accuracy 1.0, queue wait 0 s.
 - **Tests:** 60 unit tests pass offline (`env -u PYTHONPATH python3 -m pytest -q` on this machine).
 - **Experiment code kept but not in the pipeline:** `solution/embeddings.py` and `scripts/retrieval_eval.py` (section 2.9), and the Groq client (sections 2.8 and 6).
+
+## 10. Final hardening (18 Dec)
+
+All runs: Gemini `gemini-3.1-flash-lite`, thinking `minimal`, default `.env`. The accept/reject rule was written before any run: practice and extra results may only accept or reject a change, never shape it; fresh development fixtures shape the clarity work.
+
+### 10.1 Offline fixes (each with a regression test; no live calls)
+
+- **F1.** Developer steps of the retrieved sources are removed from public text on every ticket, and the evaluate privacy audit also checks for them.
+- **F2.** On a technical ticket the client view now shows the normal (scrubbed) solution next to the escalation status, as the access-control table requires. Citations, confidence and the developer fix stay hidden.
+- **F3.** A blank `--user`/`--assigned-to` never counts as the assigned developer.
+- **F4.** An answer that cites no valid retrieved source is treated as "no known answer" (confidence cap 0.25, human review). The developer-routing rule cites the matched ticket. An unclear ticket always lists what is missing.
+- **F5.** An LLM answer that is not a JSON object, or has wrong field types, goes to the rules fallback; the billed tokens and cost are kept.
+- **F6.** Price defaults per provider (Gemini 0.25/1.50, Groq 0.15/0.60); an empty price variable no longer crashes.
+- **F7.** Input read as UTF-8 with BOM and bad bytes tolerated; a record without `ticket_id` gets `UNKNOWN-LINE-n`; `predict` streams results with a bounded number of tickets in flight.
+- **F8.** Dates and document numbers are no longer masked as phone numbers; lower-case error codes are recognised (index content unchanged).
+
+Tests: 60 → 84 passed.
+
+### 10.2 Clarity: information completeness vs knowledge-base answer availability
+
+Fixtures: `tests/data/clarity_dev_tickets.json`, 24 new tickets labelled before any run. `is_clear` is judged from the ticket text alone. Four cells of 6: A complete + KB answer, B complete + no KB answer, C incomplete + KB covers the topic, D incomplete + no KB answer.
+
+| Run (fixtures) | solvability | clarity_f1 | routing_f1 | citation | avg_cost | p95 | fallbacks | privacy |
+|---|---|---|---|---|---|---|---|---|
+| Base (F1–F8) | 0.9583 | 0.8571 | 0.8 | 1.0 | 0.001 | 6.3 s | 0 | 0 |
+| Candidate | 0.9583 | 0.8333 | 0.8 | 1.0 | 0.001 | 5.6 s | 0 | 0 |
+
+| Cell | Base misses | Candidate misses |
+|---|---|---|
+| A, clear predicted unclear | 0 of 6 | 0 of 6 |
+| B, clear predicted unclear | 4 of 6 | 2 of 6 |
+| C, unclear predicted clear | 0 of 6 | 1 of 6 |
+| D, unclear predicted clear | 0 of 6 | 1 of 6 |
+
+**Finding.** At base, all clarity errors are complete tickets for which the KB has no answer (cell B; the model also set `answer_found=false` on all four). The "missing information" it listed was mostly configuration that support would check, or a single identifier. Complete tickets with a KB answer, including identifier-only ones, were judged clear, and incomplete tickets were judged unclear whether or not the KB had an answer. So the model sometimes treats "the sources do not answer this" as "the ticket is incomplete".
+
+**Candidate.** A required `unclear_reason` field, one prompt sentence saying clarity is judged from the ticket and not from the sources, and a code guard that turns `only_identifier_missing` and `no_kb_answer` into clear. It halved the cell-B misses (4 → 2) but made two incomplete tickets clear (both through `only_identifier_missing`), and fixture clarity F1 fell from 0.8571 to 0.8333. It failed the predeclared fixture criteria (fewer false-unclear: pass; no more false-clear: fail; F1 ≥ base: fail), so it was reverted and not gated. No second candidate was tried.
+
+### 10.3 Gate on practice and extra (F1–F8 only)
+
+| Set | Run | solvability | clarity_f1 | routing_f1 | citation | avg_cost | p95 | fallbacks | privacy |
+|---|---|---|---|---|---|---|---|---|---|
+| Practice | Baseline (section 7) | 1.0 | 0.75 | 1.0 | 1.0 | 0.001 | 5.5 s | 0 | 0 |
+| Practice | Gate | 1.0 | 0.75 | 1.0 | 1.0 | 0.001 | 6.9 s | 0 | 0 |
+| Extra | Baseline (section 7) | 1.0 | 1.0 | 1.0 | 0.9231 | 0.0009 | 5.5 s | 0 | 0 |
+| Extra | Gate | 1.0 | 1.0 | 1.0 | 0.9231 | 0.0009 | 5.8 s | 0 | 0 |
+
+Every prediction line was schema-valid, and the per-ticket results (solvable, clarity, routing, module, citations) are identical to the baseline runs. Every criterion passed on both sets, so F1–F8 are **accepted**. The gate runs did not write `submission/metrics.json`. Live requests used: 84 (24 + 24 fixtures, 20 practice, 16 extra).
 

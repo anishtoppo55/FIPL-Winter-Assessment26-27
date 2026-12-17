@@ -1,6 +1,6 @@
-"""Phase-1 baseline: deterministic rules on top of retrieval. No LLM.
+"""Rules baseline: deterministic rules on top of retrieval. No LLM.
 
-This exists to give an honest reference number. Later analyzers must beat it.
+It gives a reference number and is the fallback when the LLM call fails.
 """
 import re
 from collections import Counter

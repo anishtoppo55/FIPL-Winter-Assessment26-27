@@ -1,6 +1,6 @@
 """Analyzers turn (ticket, retrieved sources) into an `Analysis`.
 
-Every analyzer (rule baseline now, LLM later) returns the same shape, so the
+Every analyzer (rule baseline and LLM) returns the same shape, so the
 pipeline's policy, privacy and confidence logic stays the same whichever one runs.
 """
 from dataclasses import dataclass, field
