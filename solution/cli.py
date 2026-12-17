@@ -6,7 +6,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from solution import metrics, privacy
+from solution import audit, metrics, privacy
 from solution.config import INDEX_FILE, RUNS_DIR, candidate_name, load_dotenv
 from solution.pipeline import Assistant, fallback_prediction
 from solution.retrieval import Retriever, build_index, load_index, save_index
@@ -83,9 +83,10 @@ def cmd_evaluate(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
-    # Diagnostics for error analysis; kept outside submission/.
+    # Diagnostics for error analysis; kept outside submission/ and named after the gold file.
+    stem = Path(args.gold).stem
     latencies = [p["telemetry"]["latency_ms"] for p in preds]
-    _write_jsonl(RUNS_DIR / "eval_predictions.jsonl", preds)
+    _write_jsonl(RUNS_DIR / f"{stem}_predictions.jsonl", preds)
     details = []
     for p, g in zip(preds, golds):
         cited = [c["id"] for c in p["citations"]]
@@ -97,14 +98,21 @@ def cmd_evaluate(args) -> int:
             "module": [p["classification"]["module"], g["module"]],
             "cited_vs_gold": [cited, g["relevant_source_ids"]],
             "confidence": p["confidence"],
+            "model": p["telemetry"]["model"],
             "latency_ms": p["telemetry"]["latency_ms"],
+            "privacy_problems": audit.audit(p),
         })
     module_acc = sum(d["module"][0] == d["module"][1] for d in details) / len(details)
     summary = {"metrics": result["metrics"], "module_accuracy": round(module_acc, 4),
-               "p95_latency_ms": metrics.percentile(latencies, 95), "max_latency_ms": max(latencies)}
-    (RUNS_DIR / "eval_details.json").write_text(json.dumps({"summary": summary, "tickets": details}, indent=1), encoding="utf-8")
+               "p95_latency_ms": metrics.percentile(latencies, 95), "max_latency_ms": max(latencies),
+               "share_under_15s": round(sum(l < 15000 for l in latencies) / len(latencies), 4),
+               "llm_fallbacks": sum(d["model"].startswith("rules-fallback") for d in details),
+               "privacy_problems": sum(len(d["privacy_problems"]) for d in details),
+               "calibration": metrics.calibration(preds, golds)}
+    details_path = RUNS_DIR / f"{stem}_details.json"
+    details_path.write_text(json.dumps({"summary": summary, "tickets": details}, indent=1), encoding="utf-8")
     print(json.dumps(summary, indent=2))
-    print(f"metrics -> {out}; per-ticket details -> {RUNS_DIR / 'eval_details.json'}")
+    print(f"metrics -> {out}; per-ticket details -> {details_path}")
     if not result["candidate_name"]:
         print("warning: CANDIDATE_NAME is not set (.env)", file=sys.stderr)
     return 0

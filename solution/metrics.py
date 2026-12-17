@@ -36,3 +36,19 @@ def percentile(values: list[float], q: float) -> float:
     s = sorted(values)
     rank = max(1, -(-len(s) * q // 100))  # ceil
     return s[int(rank) - 1]
+
+
+def calibration(preds: list[dict], golds: list[dict]) -> dict:
+    """Does a higher confidence mean a more correct answer? Correct = solvable, clarity and
+    routing all match gold and (if gold has sources) at least one citation hits."""
+    buckets = {"low (<0.4)": [], "mid (0.4-0.7)": [], "high (>=0.7)": []}
+    for p, g in zip(preds, golds):
+        if not g["solvable_by_ai"]:
+            continue
+        ok = (p["solvable_by_ai"]["value"] == g["solvable_by_ai"] and p["clarity"]["is_clear"] == g["is_clear"]
+              and p["requires_technical_team"] == g["requires_technical_team"]
+              and (not g.get("relevant_source_ids") or bool({c["id"] for c in p["citations"]} & set(g["relevant_source_ids"]))))
+        c = p["confidence"]
+        key = "low (<0.4)" if c < 0.4 else ("mid (0.4-0.7)" if c < 0.7 else "high (>=0.7)")
+        buckets[key].append(ok)
+    return {k: {"n": len(v), "fully_correct": round(sum(v) / len(v), 2) if v else None} for k, v in buckets.items()}
