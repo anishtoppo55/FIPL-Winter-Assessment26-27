@@ -153,7 +153,13 @@ class _BaseClient:
                 raise LLMError(f"deadline exceeded while rate limited ({last})")
             backoff = 0.8 * 2 ** (attempt - 1)
             try:
-                data = _POOL.submit(_post, req, budget).result(timeout=budget)
+                fut = _POOL.submit(_post, req, budget)
+                try:
+                    data = fut.result(timeout=budget)
+                finally:
+                    # No-op once the request has started; a request still queued behind hung ones
+                    # must not be sent after this ticket has given up on it.
+                    fut.cancel()
                 break
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}"
