@@ -24,11 +24,11 @@ Get a Gemini API key from https://aistudio.google.com/ (the default provider, us
 |---|---|---|
 | `LLM_PROVIDER` | `gemini` | `gemini` or `groq` (GPT-OSS on Groq). |
 | `GEMINI_API_KEY` | (none) | Required for the LLM step. Without the selected provider's key the system runs the rule baseline and prints a warning. |
-| `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL` | `gemini-3.5-flash-lite`, `minimal` | Model used for analysis; thinking kept low for latency. |
+| `GEMINI_MODEL`, `GEMINI_THINKING_LEVEL` | `gemini-3.1-flash-lite`, `minimal` | Model used for analysis; thinking kept low for latency. |
 | `GEMINI_RPM` | `12` | Client-side request limit. Free-tier keys return HTTP 429 above this rate. |
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_REASONING_EFFORT` | (none), `openai/gpt-oss-120b`, `low` | Only used with `LLM_PROVIDER=groq`. |
 | `GROQ_RPM`, `GROQ_TPM` | `30`, `8000` | Groq account quotas (free plan). Tickets queue between calls to stay under the token quota; the queue wait is reported as `debug.queue_wait_ms` and is not part of `telemetry.latency_ms`. |
-| `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `0.30`, `2.50` | USD per 1M tokens for the chosen model, used for `telemetry.cost_usd`. |
+| `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `0.25`, `1.50` | USD per 1M tokens for the chosen model, used for `telemetry.cost_usd`. |
 | `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `11`, `12.5` | Per-request timeout and hard total LLM time budget per ticket. |
 | `WORKERS` | `1` | Parallel tickets. |
 | `ANALYZER` | `llm` | Set to `rules` to run the no-LLM baseline. |

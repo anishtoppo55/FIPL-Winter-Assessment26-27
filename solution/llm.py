@@ -253,7 +253,7 @@ class GeminiClient(_BaseClient):
 
     def __init__(self, model: str | None = None, api_key: str | None = None,
                  timeout_s: float | None = None, deadline_s: float | None = None):
-        super().__init__(model or os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"), api_key, timeout_s,
+        super().__init__(model or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite"), api_key, timeout_s,
                          deadline_s, float(os.environ.get("GEMINI_RPM", "12")))
         self.thinking_level = os.environ.get("GEMINI_THINKING_LEVEL", "minimal")
 

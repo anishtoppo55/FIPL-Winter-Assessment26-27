@@ -18,7 +18,7 @@ view   -> allow-list per role from CLI flags only
 
 | Setting | Value |
 |---|---|
-| LLM | Gemini `gemini-3.5-flash-lite`, thinking `minimal`, temperature 0 |
+| LLM | Gemini `gemini-3.1-flash-lite`, thinking `minimal`, temperature 0 (switched from 3.5 Flash-Lite on 18 Dec, see section 7) |
 | Alternative provider (tested, not used for metrics) | Groq `openai/gpt-oss-120b` (`LLM_PROVIDER=groq`) |
 | Retrieval | Pure-Python BM25 plus an exact error-code bonus. Tickets and note chunks are ranked separately. |
 | Embeddings | None in the pipeline. The experiment code is kept in `solution/embeddings.py` and `scripts/retrieval_eval.py`. |
@@ -174,7 +174,7 @@ All three missed only `T-30011`. Vector search ranked the gold `T-10008` 14th, a
 | Decision | Chosen | Rejected | Main reason |
 |---|---|---|---|
 | Where judgement happens | One LLM call, with policy in code | Pure rules; an agent with several calls | Rules scored 0.0 on clarity. One call fits the 15 s budget and keeps privacy and citations in code. |
-| LLM | Gemini 3.5 Flash-Lite | Groq GPT-OSS 120b | Better clarity (0.86 vs 0.55) and routing (1.0 vs 0.8) on the extra set |
+| LLM | Gemini 3.1 Flash-Lite | Gemini 3.5 Flash-Lite, Groq GPT-OSS 120b and 20b | Best on the extra set: clarity 1.0, routing 1.0, solvability 1.0, 0 fallbacks, p95 5.5 s |
 | Retrieval | BM25 + error-code bonus | Embeddings, hybrid, reranker | Same retrieval result (0.92 extra) with no extra calls or dependencies |
 | Clarity | LLM judgement + phrase-rule fallback | Gemini 4-check checklist | The checklist lowered extra-set clarity from 0.86 to 0.67 |
 | Unclear tickets (R2) | Tentative answer, confidence capped at 0.4, list what the client should add, and route to a person | Ask the client only; escalate only | Gives support a starting point without presenting a guess as an answer |
@@ -205,7 +205,7 @@ Four general changes, all covered by tests in `tests/test_robustness.py`:
 - Unit tests pass (60).
 - A rules-only run on both sets: no routing changes on practice, 0 privacy leaks.
 - A full Gemini run was **not** possible before the deadline. The free daily quota (500 requests per model) was used up by the evening's runs and resets at about 13:31 IST on 18 Dec. A second Google account was refused with HTTP 403 ("free tier is not available for this project").
-- The submitted `metrics.json` therefore comes from the Gemini run before these four changes (section 2.5).
+- This was resolved by switching model (section 7). The final `metrics.json` comes from the final code, including these four changes.
 
 ## 6. Groq GPT-OSS 20b (18 Dec)
 
@@ -222,3 +222,25 @@ Four general changes, all covered by tests in `tests/test_robustness.py`:
 
 20b sent a training request (`T-30008`) and a data-migration request (`T-30016`) to the AI instead of to a person, and asked for unnecessary details on specific tickets (`T-20018`, `T-20020`, `T-30014`).
 **Decision:** keep Gemini 3.5 Flash-Lite for the submitted metrics. It was about 6 times slower and 4 times more expensive, but better on clarity, solvability and citations.
+
+## 7. Gemini 3.1 Flash-Lite (final model, 18 Dec)
+
+**Why tried:** the daily free quota is counted per model. `gemini-3.5-flash-lite` was used up, but `gemini-3.1-flash-lite` on the same key was available. Price: $0.25 per 1M input tokens and $1.50 per 1M output tokens (Google).
+**What:** the same code, prompt and settings as the final pipeline (all section 5 changes included). Only `GEMINI_MODEL` and the prices changed.
+
+| Set / model | solvability | clarity_f1 | routing_f1 | citation | cost | module | p95 | fallbacks |
+|---|---|---|---|---|---|---|---|---|
+| Practice, 3.5 Flash-Lite (old submission) | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
+| **Practice, 3.1 Flash-Lite (submitted)** | 1.0 | 0.75 | 1.0 | 1.0 | 0.001 | 1.0 | 5.5 s | 0 |
+| Extra, 3.5 Flash-Lite | 0.9375 | 0.8571 | 1.0 / 0.8571 | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
+| **Extra, 3.1 Flash-Lite** | 1.0 | 1.0 | 1.0 | 0.9231 | 0.0009 | 0.875 | 5.5 s | 0 |
+
+The practice set was run twice with 3.1 Flash-Lite and gave identical metrics both times. The second run wrote `submission/metrics.json` directly.
+
+**Remaining misses:**
+- Practice clarity: `T-20013`, `T-20018`, `T-20019` and `T-20020` were all marked unclear when gold says clear. Three of them (`T-20018`, `T-20019`, `T-20020`) have no documented answer, and the model tends to ask for more detail when no answer exists.
+- Extra: module on `T-30010` and `T-30016`, and the citation on `T-30011` (no shared words with `T-10008`).
+
+**Confidence calibration (practice):** confidence ≥ 0.7 was fully correct on 100% of tickets (6), 0.4–0.7 on 88% (8), below 0.4 on 25% (4). Low confidence correctly marks the less reliable answers.
+**Privacy:** 0 leaks on both sets.
+**Decision:** use Gemini 3.1 Flash-Lite. It is the best on the extra set, the fastest of the Gemini runs, and the cheapest Gemini option. Practice clarity is one ticket lower than the old submission, which is within the run-to-run variation seen earlier.
