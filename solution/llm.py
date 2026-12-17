@@ -3,11 +3,21 @@ import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 import urllib.error
 import urllib.request
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 RETRYABLE = {429, 500, 502, 503, 504}
+# Requests run on this pool so the per-ticket deadline is a hard wall-clock limit:
+# a socket timeout alone bounds each read, not the whole response.
+_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="gemini")
+
+
+def _post(req, timeout: float) -> dict:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
 
 
 class LLMError(RuntimeError):
@@ -67,25 +77,27 @@ class GeminiClient:
         req = urllib.request.Request(API_URL.format(model=self.model), data=body, method="POST",
                                      headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"})
         start, attempt, last = time.monotonic(), 0, None
+        remaining = lambda: self.deadline_s - (time.monotonic() - start)  # noqa: E731
         while True:
-            remaining = self.deadline_s - (time.monotonic() - start)
-            if remaining <= 0.5:
+            if remaining() <= 0.5:
                 raise LLMError(f"deadline exceeded ({last})")
             attempt += 1
             self.limiter.wait()  # counted in the ticket's latency
+            budget = min(self.timeout_s, remaining())
+            if budget <= 0.5:
+                raise LLMError(f"deadline exceeded while rate limited ({last})")
             try:
-                with urllib.request.urlopen(req, timeout=min(self.timeout_s, remaining)) as resp:
-                    data = json.load(resp)
+                data = _POOL.submit(_post, req, budget).result(timeout=budget)
                 break
             except urllib.error.HTTPError as e:
                 last = f"HTTP {e.code}"
                 if e.code not in RETRYABLE or attempt >= 5:
                     raise LLMError(last) from e
-            except (urllib.error.URLError, TimeoutError) as e:
+            except (urllib.error.URLError, TimeoutError, FutureTimeout) as e:
                 last = type(e).__name__
                 if attempt >= 2:
                     raise LLMError(last) from e
-            time.sleep(min(0.8 * 2 ** (attempt - 1), max(self.deadline_s - (time.monotonic() - start) - 1, 0)))
+            time.sleep(max(min(0.8 * 2 ** (attempt - 1), remaining() - 1), 0))
 
         usage = data.get("usageMetadata", {})
         in_tok = int(usage.get("promptTokenCount", 0))

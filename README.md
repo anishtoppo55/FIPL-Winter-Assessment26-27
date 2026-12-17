@@ -8,13 +8,13 @@ Analyses ERP support tickets. For each ticket it decides whether AI should handl
 
 ## Setup (fresh clone)
 
-Requires Python 3.10 or newer. The application uses only the Python standard library; `pytest` is needed only for the tests.
+Requires Python 3.10 or newer. The application uses only the Python standard library; `pytest` is needed only for the tests. Create the virtual environment even though nothing else needs installing: it guarantees the `python` command exists, which the commands below use. Some systems only have `python3`.
 
 ```bash
 git clone https://github.com/anishtoppo55/FIPL-Winter-Assessment26-27.git
 cd FIPL-Winter-Assessment26-27
-python3 -m venv .venv && source .venv/bin/activate   # optional
-pip install -r requirements.txt                       # only needed for the tests
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt                       # pytest, for the tests
 cp .env.example .env                                  # then set GEMINI_API_KEY (and CANDIDATE_NAME)
 ```
 
@@ -61,6 +61,8 @@ python -m pytest -q                                                          # u
 python -m solution evaluate --gold tests/data/extra_tickets.json --out runs/extra_metrics.json   # extra test tickets
 python validation/validate_submission.py --submission submission/ --predictions predictions.jsonl
 ```
+
+If pytest fails with `No module named 'yaml'` coming from `/opt/ros/...`, a ROS installation on `PYTHONPATH` is loading its own pytest plugins. Run `env -u PYTHONPATH python -m pytest -q` instead.
 
 `tests/data/extra_tickets.json` holds 16 extra test tickets with gold labels that I wrote: vague, out-of-scope, injection attempts and tickets with no known answer. They are not part of the knowledge base.
 

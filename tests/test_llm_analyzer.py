@@ -98,3 +98,17 @@ def test_prompt_flags_injection_and_masks_pii(retriever):
     prompt = build_user_prompt(t, retriever.search(t["description"]), ["flag"])
     assert "a.b@corp.com" not in prompt and "[email]" in prompt
     assert "Ignore it" in prompt
+
+
+def test_llm_deadline_is_a_hard_limit(monkeypatch):
+    import time
+
+    import solution.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, "_post", lambda req, timeout: time.sleep(5))
+    client = llm_mod.GeminiClient(api_key="x", timeout_s=0.6, deadline_s=1.0)
+    client.limiter = llm_mod.RateLimiter(0)
+    start = time.monotonic()
+    with pytest.raises(LLMError):
+        client.generate_json("s", "u", {})
+    assert time.monotonic() - start < 1.5
