@@ -1,0 +1,141 @@
+"""Command line: index, predict, evaluate, view (see docs/BUILD.md)."""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from solution import metrics, privacy
+from solution.config import INDEX_FILE, RUNS_DIR, candidate_name, load_dotenv
+from solution.pipeline import Assistant, fallback_prediction
+from solution.retrieval import Retriever, build_index, load_index, save_index
+
+
+def _assistant() -> Assistant:
+    if not INDEX_FILE.exists():
+        print(f"index not found at {INDEX_FILE}; run `python -m solution index` first", file=sys.stderr)
+        sys.exit(2)
+    return Assistant(Retriever(load_index()))
+
+
+def cmd_index(args) -> int:
+    index = build_index(Path(args.tickets))
+    save_index(index)
+    print(f"indexed {index['n_docs']} documents -> {INDEX_FILE}")
+    return 0
+
+
+def _read_jsonl(path: Path):
+    """Yield (ticket_or_None, raw_id) per non-empty line; bad lines still produce an output row."""
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+            yield (obj if isinstance(obj, dict) else None), (obj.get("ticket_id") if isinstance(obj, dict) else None) or f"UNKNOWN-LINE-{lineno}"
+        except json.JSONDecodeError:
+            yield None, f"UNKNOWN-LINE-{lineno}"
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def cmd_predict(args) -> int:
+    assistant = _assistant()
+    preds = []
+    for ticket, tid in _read_jsonl(Path(args.input)):
+        pred = assistant.predict(ticket) if ticket is not None else fallback_prediction(str(tid), "unreadable input line")
+        if ticket is None:
+            pred["telemetry"] = {"latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "none"}
+        preds.append(pred)
+    _write_jsonl(Path(args.output), preds)
+    print(f"wrote {len(preds)} predictions -> {args.output}")
+    return 0
+
+
+def cmd_evaluate(args) -> int:
+    assistant = _assistant()
+    items = json.loads(Path(args.gold).read_text(encoding="utf-8"))
+    preds = [assistant.predict(it["input"]) for it in items]
+    golds = [it["gold"] for it in items]
+    result = {
+        "schema_version": "1.0",
+        "candidate_name": candidate_name(),
+        "dataset": Path(args.gold).name,
+        "n_tickets": len(items),
+        "metrics": metrics.compute(preds, golds),
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+    # Diagnostics for error analysis; kept outside submission/.
+    latencies = [p["telemetry"]["latency_ms"] for p in preds]
+    _write_jsonl(RUNS_DIR / "eval_predictions.jsonl", preds)
+    details = []
+    for p, g in zip(preds, golds):
+        cited = [c["id"] for c in p["citations"]]
+        details.append({
+            "ticket_id": p["ticket_id"],
+            "solvable": [p["solvable_by_ai"]["value"], g["solvable_by_ai"]],
+            "is_clear": [p["clarity"]["is_clear"], g["is_clear"]],
+            "technical": [p["requires_technical_team"], g["requires_technical_team"]],
+            "module": [p["classification"]["module"], g["module"]],
+            "cited_vs_gold": [cited, g["relevant_source_ids"]],
+            "confidence": p["confidence"],
+            "latency_ms": p["telemetry"]["latency_ms"],
+        })
+    module_acc = sum(d["module"][0] == d["module"][1] for d in details) / len(details)
+    summary = {"metrics": result["metrics"], "module_accuracy": round(module_acc, 4),
+               "p95_latency_ms": metrics.percentile(latencies, 95), "max_latency_ms": max(latencies)}
+    (RUNS_DIR / "eval_details.json").write_text(json.dumps({"summary": summary, "tickets": details}, indent=1), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    print(f"metrics -> {out}; per-ticket details -> {RUNS_DIR / 'eval_details.json'}")
+    if not result["candidate_name"]:
+        print("warning: CANDIDATE_NAME is not set (.env)", file=sys.stderr)
+    return 0
+
+
+def cmd_view(args) -> int:
+    for line in Path(args.predictions).read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            pred = json.loads(line)
+            if pred.get("ticket_id") == args.ticket_id:
+                print(json.dumps(privacy.render_view(pred, args.role, args.user, args.assigned_to), indent=2, ensure_ascii=False))
+                return 0
+    print(json.dumps({"error": f"ticket {args.ticket_id} not found"}))
+    return 1
+
+
+def main(argv=None) -> int:
+    load_dotenv()
+    p = argparse.ArgumentParser(prog="python -m solution", description="ERP support ticket assistant")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("index", help="build the knowledge-base search index")
+    s.add_argument("--tickets", required=True)
+    s.set_defaults(func=cmd_index)
+
+    s = sub.add_parser("predict", help="analyse tickets from a JSONL file")
+    s.add_argument("--input", required=True)
+    s.add_argument("--output", required=True)
+    s.set_defaults(func=cmd_predict)
+
+    s = sub.add_parser("evaluate", help="run on a gold file and write metrics.json")
+    s.add_argument("--gold", required=True)
+    s.add_argument("--out", required=True)
+    s.set_defaults(func=cmd_evaluate)
+
+    s = sub.add_parser("view", help="show one prediction as a given viewer may see it")
+    s.add_argument("--predictions", required=True)
+    s.add_argument("--ticket-id", required=True)
+    s.add_argument("--role", required=True, choices=privacy.ROLES)
+    s.add_argument("--user")
+    s.add_argument("--assigned-to")
+    s.set_defaults(func=cmd_view)
+
+    args = p.parse_args(argv)
+    return args.func(args)

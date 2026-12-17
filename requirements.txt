@@ -1,0 +1,2 @@
+# Phase 1 uses only the Python standard library.
+pytest>=6
