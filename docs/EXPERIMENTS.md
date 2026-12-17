@@ -1,6 +1,6 @@
 # Experiments and decisions log
 
-A record of what was built, what was tried, the measured results and which option was kept. All numbers come from `python -m solution evaluate` runs; per-ticket details were written to `runs/` (gitignored).
+A record of what was built, what was tried, the measured results and which option was kept. All numbers come from `python -m solution evaluate` runs; per-ticket details were written to `runs/` (gitignored). The submitted results are in section 7; the full timeline is in section 9.
 
 - **Practice set**: `data/tickets/practice_tickets.json`, 20 tickets (6 unclear, 4 need a developer, 15 with gold sources). Used only for evaluation and never indexed.
 - **Extra set**: `tests/data/extra_tickets.json`, 16 tickets with gold labels written for this project (vague, Hinglish, out-of-scope, prompt injection, no known answer). Not part of the knowledge base. Prompt changes after phase 5 were checked against it, so it is no longer completely unseen.
@@ -97,7 +97,7 @@ Practice set after the same fix: 1.0 / 0.8571 / 1.0 / 1.0, cost 0.0013, module 1
 
 **Rejected setting:** a 7 s per-request timeout. Normal Gemini calls took 4–7 s, so this run had 14 fallbacks and clarity 0.2857. The timeout was raised to 11 s, with the 12.5 s total budget kept.
 
-**Final committed `submission/metrics.json` (2 fallbacks: `T-20005`, `T-20011`):**
+**Submitted `metrics.json` at this point (3.5 Flash-Lite, 2 fallbacks: `T-20005`, `T-20011`). Replaced later by the 3.1 Flash-Lite run in section 7:**
 
 | solvability | clarity_f1 | routing_f1 | citation | cost | module | p95 |
 |---|---|---|---|---|---|---|
@@ -141,9 +141,9 @@ Code then decides clarity from them (`solution/clarity.py`). Separately, the rul
 
 | Set / model | solvability | clarity_f1 | routing_f1 | citation | cost | module | p95 | fallbacks |
 |---|---|---|---|---|---|---|---|---|
-| Practice, Gemini (committed) | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
+| Practice, Gemini 3.5 Flash-Lite | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
 | Practice, Groq | 1.0 | 0.7143 | 1.0 | 1.0 | 0.0006 | 0.95 | 2.7 s | 1 |
-| Extra, Gemini (2.4, second run) | 0.9375 | **0.8571** | **1.0**† | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
+| Extra, Gemini 3.5 Flash-Lite (2.4, second run) | 0.9375 | **0.8571** | **1.0**† | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
 | Extra, Groq | 1.0 | **0.5455** | **0.8** | 0.8462 | 0.0006 | 0.875 | 2.7 s | 0 |
 
 † 0.8571 in that same run. 1.0 in the first extra run.
@@ -154,7 +154,7 @@ Code then decides clarity from them (`solution/clarity.py`). Separately, the rul
 - It asked for IDs (`T-20018`, `T-20020`).
 
 The one practice fallback was an HTTP 400 from Groq's strict-schema mode.
-**Decision:** keep Gemini as the default. Groq stays as a tested alternative (`LLM_PROVIDER=groq`). It was about 5 times faster and half the cost, but worse on clarity and routing for unseen tickets.
+**Decision:** keep Gemini (then 3.5 Flash-Lite) as the default. Groq stays as a tested alternative (`LLM_PROVIDER=groq`). It was about 5 times faster and half the cost, but worse on clarity and routing for unseen tickets.
 
 ### 2.9 Embeddings and hybrid retrieval
 
@@ -183,10 +183,11 @@ All three missed only `T-30011`. Vector search ranked the gold `T-10008` 14th, a
 
 ## 4. Known limitations
 
-- Clarity varies between runs even at temperature 0, and it is the weakest metric.
-- On the free tier, Gemini outages push tickets to the rules fallback, which is weaker on routing and module classification.
-- The extra-set labels were written by the developer, not by independent annotators.
-- BM25 misses heavily paraphrased tickets (`T-30011`).
+- **Clarity is the weakest metric.** With 3.1 Flash-Lite, the 4 practice misses were all marked unclear when gold says clear. Three of them (`T-20018`, `T-20019`, `T-20020`) have no documented answer, and the model asks for more detail when no answer exists. Earlier models also varied between runs at temperature 0 (0.53–0.92 with 3.5 Flash-Lite).
+- **Free-tier limits.** Gemini allows 500 requests per day per model. This was used up on 17 Dec by repeated evaluation runs. Outages (HTTP 503) and timeouts push tickets to the rules fallback, which is weaker on routing and module classification.
+- **The extra-set labels were written by the developer**, not by independent annotators, and some prompt rules and phrase rules were adjusted after looking at its misses.
+- **BM25 misses heavily paraphrased tickets** (`T-30011`). Embeddings did not fix this on the current data (section 2.9).
+- **Small evaluation sets.** One ticket changes `solvability_accuracy` by 0.05, so small differences between models are not significant.
 
 ## 5. Robustness changes (18 Dec)
 
@@ -204,7 +205,7 @@ Four general changes, all covered by tests in `tests/test_robustness.py`:
 **Measured so far:**
 - Unit tests pass (60).
 - A rules-only run on both sets: no routing changes on practice, 0 privacy leaks.
-- A full Gemini run was **not** possible before the deadline. The free daily quota (500 requests per model) was used up by the evening's runs and resets at about 13:31 IST on 18 Dec. A second Google account was refused with HTTP 403 ("free tier is not available for this project").
+- A full Gemini 3.5 Flash-Lite run was **not** possible after these changes. The free daily quota (500 requests per model) was used up by the evening's runs and resets at about 13:31 IST on 18 Dec. A second Google account was refused with HTTP 403 ("free tier is not available for this project").
 - This was resolved by switching model (section 7). The final `metrics.json` comes from the final code, including these four changes.
 
 ## 6. Groq GPT-OSS 20b (18 Dec)
@@ -215,13 +216,13 @@ Four general changes, all covered by tests in `tests/test_robustness.py`:
 
 | Set / model | solvability | clarity_f1 | routing_f1 | citation | cost | module | p95 | fallbacks |
 |---|---|---|---|---|---|---|---|---|
-| Practice, Gemini (submitted) | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
+| Practice, Gemini 3.5 Flash-Lite | 1.0 | 0.7692 | 1.0 | 0.9333 | 0.0012 | 0.9 | 12.5 s | 2 |
 | Practice, Groq 20b | 1.0 | 0.6154 | 1.0 | 0.8667 | 0.0003 | 0.95 | 1.8 s | 0 |
-| Extra, Gemini (2.4) | 0.9375 | 0.8571 | 1.0 / 0.8571 | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
+| Extra, Gemini 3.5 Flash-Lite (2.4) | 0.9375 | 0.8571 | 1.0 / 0.8571 | 0.8462 | 0.0013 | 0.875 | 14.4 s | 1 |
 | Extra, Groq 20b | 0.875 | 0.7273 | 0.8571 | 0.7692 | 0.0002 | 0.75 | 9.8 s | 3 |
 
 20b sent a training request (`T-30008`) and a data-migration request (`T-30016`) to the AI instead of to a person, and asked for unnecessary details on specific tickets (`T-20018`, `T-20020`, `T-30014`).
-**Decision:** keep Gemini 3.5 Flash-Lite for the submitted metrics. It was about 6 times slower and 4 times more expensive, but better on clarity, solvability and citations.
+**Decision:** do not use 20b. Gemini 3.5 Flash-Lite was about 6 times slower and 4 times more expensive, but better on clarity, solvability and citations. (Gemini 3.5 was itself replaced by 3.1 in section 7.)
 
 ## 7. Gemini 3.1 Flash-Lite (final model, 18 Dec)
 
@@ -244,3 +245,46 @@ The practice set was run twice with 3.1 Flash-Lite and gave identical metrics bo
 **Confidence calibration (practice):** confidence ≥ 0.7 was fully correct on 100% of tickets (6), 0.4–0.7 on 88% (8), below 0.4 on 25% (4). Low confidence correctly marks the less reliable answers.
 **Privacy:** 0 leaks on both sets.
 **Decision:** use Gemini 3.1 Flash-Lite. It is the best on the extra set, the fastest of the Gemini runs, and the cheapest Gemini option. Practice clarity is one ticket lower than the old submission, which is within the run-to-run variation seen earlier.
+
+## 8. Other attempts on 18 Dec (no results used)
+
+| Attempt | Result | Why not used |
+|---|---|---|
+| New Google account and API key | HTTP 403 on both `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite`: "The Gemini API free tier is not available for this project. Please set up billing." | Google blocked free use for that whole project, so no model works without billing. |
+| Second Groq `gpt-oss-120b` run on the current code (to test whether the routing rule and JSON recovery fix its `T-30001` and HTTP 400 misses) | Cancelled after about 4 minutes when the session closed | No results. Would also have used about 95K of the 200K daily Groq tokens. |
+| Original Gemini key, `gemini-3.5-flash-lite` | HTTP 429 `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, limit 500, reset about 13:31 IST | Quota used up. |
+| Original Gemini key, `gemini-3.1-flash-lite` | Worked (0.6 s test call) | Used for the final runs in section 7. |
+
+## 9. Timeline and current state
+
+| Step | Model / change | Practice clarity_f1 | Extra clarity_f1 | Outcome |
+|---|---|---|---|---|
+| 2.1 | Rules only | 0.0 | — | Baseline, kept as fallback |
+| 2.2–2.3 | Gemini 3.5 Flash-Lite + prompt fixes + rate limiting | 0.7692 | — | Kept |
+| 2.4 | Extra test tickets, privacy audit | 0.8571 | 0.8571 | Kept |
+| 2.5 | Hard 12.5 s deadline (11 s request timeout) | 0.7692 | — | Kept; became the first submitted `metrics.json` |
+| 2.6 | Gemini 4-check clarity checklist | — | 0.6667 | Reverted |
+| 2.6 | Phrase-rule clarity for the fallback | 0.8333 (rules only) | 1.0 (rules only) | Kept |
+| 2.8 | Groq GPT-OSS 120b | 0.7143 | 0.5455 | Rejected |
+| 2.9 | Embeddings / hybrid retrieval | (retrieval only: same as BM25) | (same as BM25) | Rejected |
+| 5 | Developer-text split, leakage guard, conflicting-fix penalty, routing rule | — | — | Kept |
+| 6 | Groq GPT-OSS 20b | 0.6154 | 0.7273 | Rejected |
+| 7 | **Gemini 3.1 Flash-Lite** | **0.75** | **1.0** | **Final model; submitted `metrics.json`** |
+
+**Current state of the repository (commit after section 7):**
+
+- **Default model:** `gemini-3.1-flash-lite` with thinking `minimal`, priced at $0.25 per 1M input tokens and $1.50 per 1M output tokens. Groq is available with `LLM_PROVIDER=groq`.
+- **`submission/metrics.json`**, from `python -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json` on the final code:
+
+  | Metric | Value |
+  |---|---|
+  | solvability_accuracy | 1.0 |
+  | clarity_f1 | 0.75 |
+  | technical_routing_f1 | 1.0 |
+  | citation_hit_rate | 1.0 |
+  | avg_cost_usd_per_ticket | 0.001 |
+
+- **Same run:** p95 latency 5.5 s (slowest ticket 6.0 s), 0 LLM fallbacks, 0 privacy problems, module accuracy 1.0, queue wait 0 s.
+- **Tests:** 60 unit tests pass offline (`env -u PYTHONPATH python3 -m pytest -q` on this machine).
+- **Experiment code kept but not in the pipeline:** `solution/embeddings.py` and `scripts/retrieval_eval.py` (section 2.9), and the Groq client (sections 2.8 and 6).
+
