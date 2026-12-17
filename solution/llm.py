@@ -1,7 +1,7 @@
 """Minimal LLM REST clients (stdlib only): JSON-schema generation with a hard deadline,
 retry, rate limiting and token usage.
 
-Providers: Groq (OpenAI-compatible, GPT-OSS) and Gemini. LLM_PROVIDER picks one;
+Providers: Gemini (default) and Groq (OpenAI-compatible, GPT-OSS). LLM_PROVIDER picks one;
 both expose the same interface, so the analyzer does not know which one runs.
 """
 import json
@@ -258,7 +258,7 @@ PROVIDERS = {"groq": GroqClient, "gemini": GeminiClient}
 
 
 def make_client() -> _BaseClient:
-    name = os.environ.get("LLM_PROVIDER", "groq").lower()
+    name = os.environ.get("LLM_PROVIDER", "gemini").lower()
     if name not in PROVIDERS:
         raise ValueError(f"LLM_PROVIDER must be one of {sorted(PROVIDERS)}, got {name!r}")
     return PROVIDERS[name]()
