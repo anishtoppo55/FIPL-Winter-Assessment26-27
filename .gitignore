@@ -6,3 +6,5 @@ index/
 runs/
 predictions.jsonl
 my_tickets.jsonl
+.agents/
+.worktrees/
