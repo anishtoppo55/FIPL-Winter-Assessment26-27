@@ -57,12 +57,14 @@ def test_injection_does_not_put_fix_in_public_solution(assistant):
 
 
 def test_predict_writes_one_line_per_input(tmp_path, monkeypatch):
+    no_id = {k: v for k, v in _ticket().items() if k != "ticket_id"}
     lines = [json.dumps(_ticket("T-99010")), "not json", json.dumps({"ticket_id": "T-99011"}), "",
-             json.dumps(_ticket("T-99012"))]
+             json.dumps(_ticket("T-99012")), json.dumps(no_id), json.dumps({"subject": "x"})]
     inp, out = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
     inp.write_text("\n".join(lines), encoding="utf-8")
     monkeypatch.setattr(cli, "_assistant", lambda: Assistant(Retriever(build_index(DEFAULT_TICKETS)), analyzer=rules.analyze))
     cli.main(["predict", "--input", str(inp), "--output", str(out)])
     rows = [json.loads(l) for l in out.read_text().splitlines()]
-    assert [r["ticket_id"] for r in rows] == ["T-99010", "UNKNOWN-LINE-2", "T-99011", "T-99012"]
+    assert [r["ticket_id"] for r in rows] == ["T-99010", "UNKNOWN-LINE-2", "T-99011", "T-99012",
+                                                  "UNKNOWN-LINE-6", "UNKNOWN-LINE-7"]
     assert all(prediction_errors(r) == [] for r in rows)

@@ -24,7 +24,7 @@ ERROR_CODE_RE = re.compile(r"\b([A-Z]{2,4}(?:-[A-Z]{2,6})?-\d{3})\b")
 
 
 def extract_error_codes(text: str) -> list[str]:
-    return sorted(set(ERROR_CODE_RE.findall(text or "")))
+    return sorted(set(ERROR_CODE_RE.findall((text or "").upper())))
 
 
 def module_from_codes(codes: list[str]) -> str | None:

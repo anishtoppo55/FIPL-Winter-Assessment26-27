@@ -16,7 +16,19 @@ ESCALATED_SUMMARY = "This looks like a technical issue. It has been escalated to
 ESCALATED_STEPS = ["Avoid repeating the failing action until the technical team confirms the fix."]
 
 
-def _leaks(text: str, technical: dict | None, secrets: list[str]) -> bool:
+def _norm(s: str | None) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", (s or "").lower()))
+
+
+def contains_fragment(text: str, fragments) -> bool:
+    """True when any fragment longer than 15 normalised characters appears in `text` as whole words."""
+    hay = f" {_norm(text)} "
+    return any(len(_norm(f)) > 15 and f" {_norm(f)} " in hay for f in fragments or [])
+
+
+def _leaks(text: str, technical: dict | None, secrets: list[str], dev_steps=()) -> bool:
+    if contains_fragment(text, dev_steps):
+        return True
     if TECHNICAL_TERMS.search(text) and technical:
         return True
     lowered = text.lower()
@@ -30,25 +42,28 @@ def _leaks(text: str, technical: dict | None, secrets: list[str]) -> bool:
 
 
 def scrub_public_solution(solution: dict | None, technical: dict | None,
-                          secrets: list[str] | None = None) -> tuple[dict | None, bool]:
+                          secrets: list[str] | None = None,
+                          dev_steps: list[str] | None = None) -> tuple[dict | None, bool]:
     """Keep developer-fix details out of public text. Returns (solution, scrubbed?).
 
     `secrets` are internal identifiers (tables, services, hotfix IDs) taken from the
     developer-only part of the retrieved sources. Technical tickets with any leak get the
     neutral escalation text; non-technical tickets lose only the leaking sentences/steps.
+    `dev_steps` are the retrieved sources' developer steps; they never appear in public text.
     """
     secrets = secrets or []
+    dev_steps = dev_steps or []
     if solution is None:
         return solution, False
     public = " ".join([solution.get("summary", "")] + list(solution.get("steps", [])))
-    if not _leaks(public, technical, secrets):
+    if not _leaks(public, technical, secrets, dev_steps):
         return solution, False
     if technical is not None:
         return {"summary": ESCALATED_SUMMARY, "steps": list(ESCALATED_STEPS),
                 "audience": solution.get("audience", "client")}, True
     sentences = re.split(r"(?<=[.!?])\s+", solution.get("summary", ""))
-    summary = " ".join(x for x in sentences if not _leaks(x, None, secrets))
-    steps = [x for x in solution.get("steps", []) if not _leaks(x, None, secrets)]
+    summary = " ".join(x for x in sentences if not _leaks(x, None, secrets, dev_steps))
+    steps = [x for x in solution.get("steps", []) if not _leaks(x, None, secrets, dev_steps)]
     return {"summary": summary or "A support person will review this ticket.", "steps": steps,
             "audience": solution.get("audience", "client")}, True
 
@@ -57,7 +72,8 @@ ROLES = ("client", "support", "functional", "developer")
 
 
 def is_assigned_developer(role: str, user: str | None, assigned_to: str | None) -> bool:
-    return role == "developer" and bool(user) and bool(assigned_to) and user.strip() == assigned_to.strip()
+    user, assigned_to = (user or "").strip(), (assigned_to or "").strip()
+    return role == "developer" and bool(user) and bool(assigned_to) and user == assigned_to
 
 
 def render_view(pred: dict, role: str, user: str | None = None, assigned_to: str | None = None) -> dict:
@@ -85,6 +101,7 @@ def render_view(pred: dict, role: str, user: str | None = None, assigned_to: str
         if technical:
             view["status"] = "escalated_to_technical_team"
             view["message"] = "Your ticket has been escalated to our technical team."
+            view["solution"] = _public_solution(solution)
         else:
             view["status"] = "solution_available"
             view["solution"] = _public_solution(solution)

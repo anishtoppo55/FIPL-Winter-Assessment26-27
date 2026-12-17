@@ -26,7 +26,11 @@ def _post(req, timeout: float) -> dict:
 
 
 class LLMError(RuntimeError):
-    pass
+    """Raised on any LLM failure. Carries the tokens already billed (e.g. for an unparseable answer)."""
+
+    def __init__(self, msg: str = "", input_tokens: int = 0, output_tokens: int = 0):
+        super().__init__(msg)
+        self.input_tokens, self.output_tokens = input_tokens, output_tokens
 
 
 class RateLimiter:
@@ -95,14 +99,15 @@ class _BaseClient:
     provider = "base"
     key_env = ""
 
-    def __init__(self, model: str, api_key: str | None, timeout_s: float | None, deadline_s: float | None, rpm: float):
+    def __init__(self, model: str, api_key: str | None, timeout_s: float | None, deadline_s: float | None, rpm: float,
+                 default_price_in: str = "0", default_price_out: str = "0"):
         self.model = model
         self.api_key = api_key if api_key is not None else os.environ.get(self.key_env, "")
         self.timeout_s = timeout_s or float(os.environ.get("LLM_TIMEOUT_S", "11"))
         # Total LLM time budget per ticket, keeping the ticket under the 15 s target.
         self.deadline_s = deadline_s or float(os.environ.get("LLM_DEADLINE_S", "12.5"))
-        self.price_in = float(os.environ.get("PRICE_INPUT_PER_M", "0"))
-        self.price_out = float(os.environ.get("PRICE_OUTPUT_PER_M", "0"))
+        self.price_in = float(os.environ.get("PRICE_INPUT_PER_M") or default_price_in)
+        self.price_out = float(os.environ.get("PRICE_OUTPUT_PER_M") or default_price_out)
         self.limiter = RateLimiter(rpm)
 
     @property
@@ -193,7 +198,7 @@ class GroqClient(_BaseClient):
     def __init__(self, model: str | None = None, api_key: str | None = None,
                  timeout_s: float | None = None, deadline_s: float | None = None):
         super().__init__(model or os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), api_key, timeout_s,
-                         deadline_s, float(os.environ.get("GROQ_RPM", "30")))
+                         deadline_s, float(os.environ.get("GROQ_RPM", "30")), "0.15", "0.60")
         self.reasoning_effort = os.environ.get("GROQ_REASONING_EFFORT", "low")
         self.max_output = int(os.environ.get("GROQ_MAX_OUTPUT_TOKENS", "2000"))
         self.budget = TokenBudget(float(os.environ.get("GROQ_TPM", "8000")))
@@ -241,9 +246,12 @@ class GroqClient(_BaseClient):
         in_tok, out_tok = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
         self.budget.record(in_tok + out_tok)
         try:
-            return json.loads(data["choices"][0]["message"]["content"]), in_tok, out_tok
-        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
-            raise LLMError(f"bad model output: {type(e).__name__}") from e
+            out = json.loads(data["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as e:
+            raise LLMError(f"bad model output: {type(e).__name__}", in_tok, out_tok) from e
+        if not isinstance(out, dict):
+            raise LLMError("bad model output: not an object", in_tok, out_tok)
+        return out, in_tok, out_tok
 
 
 class GeminiClient(_BaseClient):
@@ -254,7 +262,7 @@ class GeminiClient(_BaseClient):
     def __init__(self, model: str | None = None, api_key: str | None = None,
                  timeout_s: float | None = None, deadline_s: float | None = None):
         super().__init__(model or os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite"), api_key, timeout_s,
-                         deadline_s, float(os.environ.get("GEMINI_RPM", "12")))
+                         deadline_s, float(os.environ.get("GEMINI_RPM", "12")), "0.25", "1.50")
         self.thinking_level = os.environ.get("GEMINI_THINKING_LEVEL", "minimal")
 
     def _build_request(self, system, user, schema):
@@ -275,9 +283,12 @@ class GeminiClient(_BaseClient):
         out_tok = int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
         try:
             text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
-            return json.loads(text), in_tok, out_tok
-        except (KeyError, IndexError, json.JSONDecodeError) as e:
-            raise LLMError(f"bad model output: {type(e).__name__}") from e
+            out = json.loads(text)
+        except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as e:
+            raise LLMError(f"bad model output: {type(e).__name__}", in_tok, out_tok) from e
+        if not isinstance(out, dict):
+            raise LLMError("bad model output: not an object", in_tok, out_tok)
+        return out, in_tok, out_tok
 
 
 PROVIDERS = {"groq": GroqClient, "gemini": GeminiClient}

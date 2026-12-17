@@ -213,3 +213,33 @@ def test_groq_other_400_still_fails(monkeypatch):
     monkeypatch.setattr(llm_mod, "_post", fake_post)
     with pytest.raises(LLMError):
         llm_mod.GroqClient(api_key="k").generate_json("s", "u", {"type": "OBJECT", "properties": {}})
+
+
+# Grounding policy (F4) ---------------------------------------------------------
+
+def test_answer_without_valid_citation_is_no_known_answer(retriever):
+    out = {**BASE, "used_source_ids": ["T-77777"], "best_match_id": "T-55555", "requires_technical_team": False,
+           "root_cause_hypothesis": "", "fix_steps": []}
+    t = _ticket("FIN-AP-217 error when I try this again today.")
+    pred = Assistant(retriever, analyzer=LLMAnalyzer(FakeClient(out))).predict(t)
+    assert pred["citations"] == []
+    assert pred["confidence"] <= 0.25
+    assert pred["routing"]["human_review"] is True
+    assert pred["solution"]["summary"].startswith("We are not sure")
+
+
+def test_routing_rule_cites_the_matched_ticket(retriever):
+    pred, _ = _run(retriever, answer_found=False, requires_technical_team=False, used_source_ids=[], best_match_id="")
+    assert "T-10002" in [c["id"] for c in pred["citations"]]
+    assert "known technical issue" not in pred["solution"]["summary"]
+
+
+def test_unclear_without_missing_list_still_asks_client(retriever):
+    pred, _ = _run(retriever, is_clear=False, missing_information=[], requires_technical_team=False)
+    assert pred["clarity"]["missing_information"]
+    assert pred["solution"]["steps"][0].startswith("Please send us:")
+
+
+def test_clear_ticket_has_no_missing_information(retriever):
+    pred, _ = _run(retriever, is_clear=True, missing_information=["Employee ID"])
+    assert pred["clarity"]["missing_information"] == []

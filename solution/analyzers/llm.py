@@ -91,38 +91,61 @@ class LLMAnalyzer:
 
     def __call__(self, ticket: dict, hits: list[dict]) -> Analysis:
         flags = safety.detect_injection(kb.ticket_text(ticket))
+        in_tok = out_tok = 0
         try:
             out, in_tok, out_tok = self.client.generate_json(SYSTEM_PROMPT, build_user_prompt(ticket, hits, flags), RESPONSE_SCHEMA)
+            if not isinstance(out, dict):
+                raise TypeError("model output is not an object")
+            a = self._analysis_from(out, in_tok, out_tok, flags)
         except Exception as exc:
             a = rules.analyze(ticket, hits)
             a.model = f"rules-fallback ({type(exc).__name__})"
             a.signals["llm_error"] = str(exc)[:200]
             a.signals["injection_flags"] = len(flags)
-            return a
+            # Tokens of a failed but billed call still count.
+            a.input_tokens = getattr(exc, "input_tokens", 0) or in_tok
+            a.output_tokens = getattr(exc, "output_tokens", 0) or out_tok
+            cost = getattr(self.client, "cost", None)
+            a.cost_usd = cost(a.input_tokens, a.output_tokens) if cost else 0.0
+        return a
 
-        tech = bool(out.get("requires_technical_team")) and bool(out.get("solvable"))
+    def _analysis_from(self, out: dict, in_tok: int, out_tok: int, flags: list[str]) -> Analysis:
+        tech = _bool(out.get("requires_technical_team")) and _bool(out.get("solvable"))
+        audience = out.get("audience")
         a = Analysis(
             module=out.get("module") if out.get("module") in MODULES + ["other"] else "other",
-            solvable=bool(out.get("solvable")),
-            solvable_reason=out.get("solvable_reason") or "",
-            is_clear=bool(out.get("is_clear")),
-            missing_information=[m for m in out.get("missing_information") or [] if m],
-            suggested_rewrite=out.get("suggested_rewrite") or None,
+            solvable=_bool(out.get("solvable")),
+            solvable_reason=_text(out.get("solvable_reason")),
+            is_clear=_bool(out.get("is_clear")),
+            missing_information=_str_list(out.get("missing_information")),
+            suggested_rewrite=_text(out.get("suggested_rewrite")) or None,
             requires_technical_team=tech,
-            solution_summary=out.get("public_summary") or "",
-            solution_steps=[s for s in out.get("public_steps") or [] if s],
-            audience=out.get("audience") or "client",
-            root_cause_hypothesis=(out.get("root_cause_hypothesis") or None) if tech else None,
-            fix_steps=list(out.get("fix_steps") or []) if tech else [],
-            affected_components=list(out.get("affected_components") or []) if tech else [],
-            cited_ids=list(out.get("used_source_ids") or []),
-            has_known_answer=bool(out.get("answer_found")),
+            solution_summary=_text(out.get("public_summary")),
+            solution_steps=_str_list(out.get("public_steps")),
+            audience=audience if audience in ("client", "functional", "support", "developer") else "client",
+            root_cause_hypothesis=(_text(out.get("root_cause_hypothesis")) or None) if tech else None,
+            fix_steps=_str_list(out.get("fix_steps")) if tech else [],
+            affected_components=_str_list(out.get("affected_components")) if tech else [],
+            cited_ids=_str_list(out.get("used_source_ids")),
+            has_known_answer=_bool(out.get("answer_found")),
             input_tokens=in_tok,
             output_tokens=out_tok,
             model=self.client.model,
         )
-        a.signals.update({"best_match_id": out.get("best_match_id") or "", "injection_flags": len(flags)})
+        a.signals.update({"best_match_id": _text(out.get("best_match_id")), "injection_flags": len(flags)})
         if out.get("_recovered_from"):
             a.signals["llm_output_recovered"] = out["_recovered_from"]
         a.cost_usd = self.client.cost(in_tok, out_tok)
         return a
+
+
+def _bool(v) -> bool:
+    return v is True or (isinstance(v, str) and v.strip().lower() == "true")
+
+
+def _text(v) -> str:
+    return v if isinstance(v, str) else ""
+
+
+def _str_list(v) -> list[str]:
+    return [x for x in v if isinstance(x, str) and x.strip()] if isinstance(v, list) else []

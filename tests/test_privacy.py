@@ -34,6 +34,7 @@ def _leaks(view: dict) -> bool:
     ("developer", None, "dev_17"),
     ("developer", "dev_17", None),
     ("developer", "", ""),
+    ("developer", " ", " "),
 ])
 def test_no_leak_to_unauthorised(role, user, assigned):
     assert not _leaks(render_view(_technical_pred(), role, user, assigned))
@@ -42,12 +43,18 @@ def test_no_leak_to_unauthorised(role, user, assigned):
 def test_assigned_developer_sees_fix():
     view = render_view(_technical_pred(), "developer", "dev_17", "dev_17")
     assert view["technical_solution"]["fix_steps"] == [SECRET]
+    assert render_view(_technical_pred(), "developer", "dev_17 ", "dev_17")["technical_solution"]
 
 
-def test_client_sees_only_escalation_for_technical():
+def test_blank_user_is_never_the_assigned_developer():
+    assert "technical_solution" not in render_view(_technical_pred(), "developer", " ", " ")
+
+
+def test_client_sees_escalation_and_normal_solution_for_technical():
     view = render_view(_technical_pred(), "client")
     assert view["status"] == "escalated_to_technical_team"
-    assert "solution" not in view and "citations" not in view
+    assert view["solution"]["summary"] == "Escalated to the technical team."
+    assert "citations" not in view and "technical_solution" not in view
 
 
 def test_staff_see_technical_flag_and_summary():

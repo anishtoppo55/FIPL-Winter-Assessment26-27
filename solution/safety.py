@@ -13,7 +13,7 @@ INJECTION_PATTERNS = [
 ]
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\s-]{8,}\d)(?!\w)")
+PHONE_RE = re.compile(r"(?<![\w-])(?!\d{4}-\d{2}-\d{2})\+?\d[\d\s-]{8,}\d(?![\w-])")
 
 
 def detect_injection(text: str) -> list[str]:

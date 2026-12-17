@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import sys
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -32,42 +33,63 @@ def cmd_index(args) -> int:
 
 def _read_jsonl(path: Path):
     """Yield (ticket_or_None, raw_id) per non-empty line; bad lines still produce an output row."""
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            obj = json.loads(line)
-            yield (obj if isinstance(obj, dict) else None), (obj.get("ticket_id") if isinstance(obj, dict) else None) or f"UNKNOWN-LINE-{lineno}"
-        except json.JSONDecodeError:
-            yield None, f"UNKNOWN-LINE-{lineno}"
+    with path.open(encoding="utf-8-sig", errors="replace") as f:
+        for lineno, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+                yield (obj if isinstance(obj, dict) else None), (obj.get("ticket_id") if isinstance(obj, dict) else None) or f"UNKNOWN-LINE-{lineno}"
+            except json.JSONDecodeError:
+                yield None, f"UNKNOWN-LINE-{lineno}"
 
 
-def _write_jsonl(path: Path, rows: list[dict]) -> None:
+def _write_jsonl(path: Path, rows) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
     with path.open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            n += 1
+    return n
 
 
-def _predict_all(assistant: Assistant, tickets: list) -> list[dict]:
-    """Run tickets in parallel (WORKERS env), keeping input order. Each ticket times itself."""
+def _manual_row(tid, reason: str) -> dict:
+    pred = fallback_prediction(str(tid), reason)
+    pred["telemetry"] = {"latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "none"}
+    return pred
+
+
+def _iter_predictions(assistant: Assistant, items):
+    """Run tickets in parallel (WORKERS env) and yield results in input order. At most
+    WORKERS * 4 tickets are in flight, so memory does not grow with the input size."""
     def one(item):
         ticket, tid = item
         if ticket is None:
-            pred = fallback_prediction(str(tid), "unreadable input line")
-            pred["telemetry"] = {"latency_ms": 0.0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "model": "none"}
-            return pred
-        return assistant.predict(ticket)
+            return _manual_row(tid, "unreadable input line")
+        try:
+            return assistant.predict(ticket, fallback_id=str(tid))
+        except Exception as exc:  # never skip a ticket
+            return _manual_row(tid, type(exc).__name__)
     workers = max(1, int(os.environ.get("WORKERS", "1")))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(one, tickets))
+        pending = deque()
+        for item in items:
+            pending.append(pool.submit(one, item))
+            if len(pending) >= workers * 4:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
+
+def _predict_all(assistant: Assistant, items) -> list[dict]:
+    return list(_iter_predictions(assistant, items))
 
 
 def cmd_predict(args) -> int:
     assistant = _assistant()
-    preds = _predict_all(assistant, list(_read_jsonl(Path(args.input))))
-    _write_jsonl(Path(args.output), preds)
-    print(f"wrote {len(preds)} predictions -> {args.output}")
+    n = _write_jsonl(Path(args.output), _iter_predictions(assistant, _read_jsonl(Path(args.input))))
+    print(f"wrote {n} predictions -> {args.output}")
     return 0
 
 
@@ -86,7 +108,7 @@ def leaked_gold_tickets(items: list[dict], retriever: Retriever) -> list[str]:
 
 def cmd_evaluate(args) -> int:
     assistant = _assistant()
-    items = json.loads(Path(args.gold).read_text(encoding="utf-8"))
+    items = json.loads(Path(args.gold).read_text(encoding="utf-8-sig"))
     leaked = leaked_gold_tickets(items, assistant.retriever)
     if leaked:
         print(f"refusing to evaluate: gold tickets found in the knowledge-base index: {leaked}", file=sys.stderr)
@@ -108,6 +130,8 @@ def cmd_evaluate(args) -> int:
     stem = Path(args.gold).stem
     latencies = [p["telemetry"]["latency_ms"] for p in preds]
     _write_jsonl(RUNS_DIR / f"{stem}_predictions.jsonl", preds)
+    dev_by_id = {d["source_id"]: d.get("developer_steps") or [] for d in assistant.retriever.docs
+                 if d["source_type"] == "ticket"}
     details = []
     for p, g in zip(preds, golds):
         cited = [c["id"] for c in p["citations"]]
@@ -121,7 +145,8 @@ def cmd_evaluate(args) -> int:
             "confidence": p["confidence"],
             "model": p["telemetry"]["model"],
             "latency_ms": p["telemetry"]["latency_ms"],
-            "privacy_problems": audit.audit(p),
+            "privacy_problems": audit.audit(p, [s for r in (p.get("debug") or {}).get("retrieval", [])
+                                                for s in dev_by_id.get(r["id"], [])]),
         })
     module_acc = sum(d["module"][0] == d["module"][1] for d in details) / len(details)
     summary = {"metrics": result["metrics"], "module_accuracy": round(module_acc, 4),
@@ -141,7 +166,7 @@ def cmd_evaluate(args) -> int:
 
 
 def cmd_view(args) -> int:
-    for line in Path(args.predictions).read_text(encoding="utf-8").splitlines():
+    for line in Path(args.predictions).read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             pred = json.loads(line)
             if pred.get("ticket_id") == args.ticket_id:

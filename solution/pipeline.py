@@ -9,7 +9,7 @@ import sys
 import time
 import traceback
 
-from solution import kb, privacy, safety, schema
+from solution import clarity, kb, privacy, safety, schema
 from solution.analyzers import Analysis, rules
 from solution.retrieval import Retriever
 
@@ -127,9 +127,12 @@ def _apply_routing_rule(a: Analysis, hits: list[dict]) -> None:
     if all(h["doc"]["resolved_by_role"] == "developer" for h in matched):
         top = matched[0]["doc"]
         a.requires_technical_team = True
+        if top["source_id"] not in a.cited_ids:
+            a.cited_ids.append(top["source_id"])
         a.root_cause_hypothesis = a.root_cause_hypothesis or top["root_cause"] or None
         a.fix_steps = a.fix_steps or list(top.get("developer_steps") or [])
-        a.solution_summary = "This matches a known technical issue. It has been escalated to the technical team."
+        a.solution_summary = ("This matches a known technical issue. It has been escalated to the technical team."
+                              if a.has_known_answer else privacy.ESCALATED_SUMMARY)
         a.solution_steps = []
         a.signals["routing_overridden"] = f"error code matches developer fix {top['source_id']}"
 
@@ -143,7 +146,13 @@ def _conflicting_fixes(hits: list[dict]) -> bool:
 def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set[str]) -> dict:
     _apply_module_rule(a, ticket)
     _apply_routing_rule(a, hits)
+    citations = _citations(a, hits, valid_ids)
+    if a.solvable and a.has_known_answer and not citations:
+        # An answer that cites no valid retrieved source is not grounded: treat it as no known answer.
+        a.has_known_answer = False
+        a.signals["no_valid_citation"] = True
     confidence, conf_parts = confidence_score(a, hits)
+    missing = [] if a.is_clear else (list(a.missing_information) or [clarity.REASON_TEXT["symptom_not_specific"]])
     routing = {"human_review": False, "reasons": []}
 
     if not a.solvable:
@@ -161,8 +170,7 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
         if not a.is_clear:
             routing["human_review"] = True
             routing["reasons"].append("unclear ticket")
-            if a.missing_information:
-                steps.insert(0, "Please send us: " + "; ".join(a.missing_information) + ".")
+            steps.insert(0, "Please send us: " + "; ".join(missing) + ".")
             steps.append("A support person will follow up on this ticket.")
         if not a.has_known_answer:
             routing["human_review"] = True
@@ -173,7 +181,8 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
             summary = prefix + (summary or "No matching known issue was found.")
         solution = {"summary": summary, "steps": steps, "audience": a.audience}
         secrets = sorted({t for h in hits for t in h["doc"].get("secret_terms", [])})
-        solution, scrubbed = privacy.scrub_public_solution(solution, technical, secrets)
+        dev_steps = [x for h in hits for x in h["doc"].get("developer_steps") or []]
+        solution, scrubbed = privacy.scrub_public_solution(solution, technical, secrets, dev_steps)
         if scrubbed:
             a.signals["public_solution_scrubbed"] = True
         visibility = "technical_restricted" if technical else "direct"
@@ -183,7 +192,7 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
         "solvable_by_ai": {"value": a.solvable, "confidence": solvable_confidence(a, ticket), "reason": a.solvable_reason[:400]},
         "clarity": {
             "is_clear": a.is_clear,
-            "missing_information": list(a.missing_information),
+            "missing_information": missing,
             "suggested_rewrite": None if a.is_clear else (a.suggested_rewrite or "Please describe the exact error, the document affected and the steps you took."),
         },
         "classification": {"module": a.module},
@@ -191,7 +200,7 @@ def build_prediction(ticket: dict, a: Analysis, hits: list[dict], valid_ids: set
         "visibility": visibility,
         "solution": solution,
         "technical_solution": technical,
-        "citations": _citations(a, hits, valid_ids),
+        "citations": citations,
         "similar_ticket_ids": [h["doc"]["source_id"] for h in hits if h["doc"]["source_type"] == "ticket"][:3],
         "confidence": confidence,
         "routing": routing,
@@ -237,13 +246,13 @@ class Assistant:
         self.retriever = retriever
         self.analyzer = analyzer or default_analyzer()
 
-    def predict(self, ticket: dict) -> dict:
+    def predict(self, ticket: dict, fallback_id: str | None = None) -> dict:
         # Batch queueing for the provider's token quota happens before the ticket's clock starts
         # and is reported separately as debug.queue_wait_ms.
         pace = getattr(self.analyzer, "pace", None)
         queue_wait_ms = round(pace() * 1000, 1) if pace else 0.0
         start = time.perf_counter()
-        ticket_id = str(ticket.get("ticket_id") or "UNKNOWN")
+        ticket_id = str(ticket.get("ticket_id") or fallback_id or "UNKNOWN")
         a = None
         try:
             errs = schema.ticket_errors(ticket)

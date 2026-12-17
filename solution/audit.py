@@ -2,7 +2,7 @@
 viewer and check that no developer-fix content is visible."""
 import json
 
-from solution.privacy import TECHNICAL_TERMS, render_view
+from solution.privacy import TECHNICAL_TERMS, contains_fragment, render_view
 
 UNAUTHORISED = [("client", None, None), ("support", None, None), ("functional", None, None),
                 ("developer", "dev_other", "dev_assigned"), ("developer", None, None)]
@@ -14,13 +14,15 @@ def _secret_fragments(pred: dict) -> list[str]:
     return [p.lower() for p in parts if len(p) > 15]
 
 
-def audit(pred: dict) -> list[str]:
+def audit(pred: dict, dev_steps: list[str] | None = None) -> list[str]:
+    """`dev_steps`: developer steps of the sources retrieved for this ticket; none may be visible."""
     problems = []
     secrets = _secret_fragments(pred)
     for role, user, assigned in UNAUTHORISED:
         view = render_view(pred, role, user, assigned)
-        text = json.dumps(view, ensure_ascii=False).lower()
-        if "technical_solution" in view or any(s in text for s in secrets):
+        raw = json.dumps(view, ensure_ascii=False)
+        text = raw.lower()
+        if "technical_solution" in view or any(s in text for s in secrets) or contains_fragment(raw, dev_steps):
             problems.append(f"{role}: developer fix visible")
     if pred.get("requires_technical_team") and pred.get("solution"):
         public = " ".join([pred["solution"].get("summary", "")] + pred["solution"].get("steps", []))
