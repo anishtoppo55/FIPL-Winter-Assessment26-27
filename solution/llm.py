@@ -32,15 +32,18 @@ class RateLimiter:
         self.lock = threading.Lock()
         self.next_slot = 0.0
 
-    def wait(self) -> float:
+    def wait(self, max_wait: float = float("inf")) -> bool:
+        """Sleep until the next free slot. Returns False (without taking the slot) if that
+        would take longer than max_wait, so the caller can respect its deadline."""
         with self.lock:
             now = time.monotonic()
             slot = max(now, self.next_slot)
+            if slot - now > max_wait:
+                return False
             self.next_slot = slot + self.interval
-        delay = slot - now
-        if delay > 0:
-            time.sleep(delay)
-        return delay
+        if slot > now:
+            time.sleep(slot - now)
+        return True
 
 
 class GeminiClient:
@@ -82,7 +85,9 @@ class GeminiClient:
             if remaining() <= 0.5:
                 raise LLMError(f"deadline exceeded ({last})")
             attempt += 1
-            self.limiter.wait()  # counted in the ticket's latency
+            # Rate-limit wait counts in the ticket's latency, so it may not run past the deadline.
+            if not self.limiter.wait(max_wait=remaining() - 1.0):
+                raise LLMError(f"deadline exceeded while rate limited ({last})")
             budget = min(self.timeout_s, remaining())
             if budget <= 0.5:
                 raise LLMError(f"deadline exceeded while rate limited ({last})")

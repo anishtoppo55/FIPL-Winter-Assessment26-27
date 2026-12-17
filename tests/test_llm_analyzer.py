@@ -28,7 +28,9 @@ class FakeClient:
 
 
 BASE = {
-    "module": "inventory", "solvable": True, "solvable_reason": "Support problem.", "is_clear": True,
+    "module": "inventory", "solvable": True, "solvable_reason": "Support problem.",
+    "clarity_checks": {"symptom_is_specific": True, "client_says_info_missing": False,
+                       "several_causes_not_separable": False, "request_still_undecided": False},
     "missing_information": [], "suggested_rewrite": "", "requires_technical_team": True, "answer_found": True,
     "public_summary": "Escalated to the technical team.", "public_steps": ["Wait for confirmation."],
     "audience": "client", "root_cause_hypothesis": "Lock on valuation job.",
@@ -78,7 +80,8 @@ def test_error_code_overrides_model_module(retriever):
 
 
 def test_unclear_ticket_policy(retriever):
-    pred, _ = _run(retriever, is_clear=False, missing_information=["job log time"], requires_technical_team=False)
+    pred, _ = _run(retriever, clarity_checks={**BASE["clarity_checks"], "several_causes_not_separable": True},
+                   missing_information=["job log time"], requires_technical_team=False)
     assert pred["confidence"] <= 0.4
     assert pred["routing"]["human_review"] is True
     assert pred["solution"]["steps"][0].startswith("Please send us: job log time")
@@ -112,3 +115,46 @@ def test_llm_deadline_is_a_hard_limit(monkeypatch):
     with pytest.raises(LLMError):
         client.generate_json("s", "u", {})
     assert time.monotonic() - start < 1.5
+
+
+def _checks(**kw):
+    return {**BASE["clarity_checks"], **kw}
+
+
+def test_checks_drive_is_clear(retriever):
+    for key, value in [("symptom_is_specific", False), ("client_says_info_missing", True),
+                       ("several_causes_not_separable", True), ("request_still_undecided", True)]:
+        pred, _ = _run(retriever, clarity_checks=_checks(**{key: value}))
+        assert pred["clarity"]["is_clear"] is False, key
+        assert pred["clarity"]["missing_information"] and pred["clarity"]["suggested_rewrite"]
+    pred, _ = _run(retriever)
+    assert pred["clarity"]["is_clear"] is True and pred["clarity"]["missing_information"] == []
+
+
+def test_no_known_answer_with_specific_symptom_stays_clear(retriever):
+    pred, _ = _run(retriever, answer_found=False, requires_technical_team=False)
+    assert pred["clarity"]["is_clear"] is True
+    assert pred["confidence"] <= 0.25
+
+
+def test_phrase_rule_overrides_model_on_admitted_missing_info(retriever):
+    client = FakeClient(BASE)
+    t = _ticket("INV-VAL-900 on the stock value run, I don't have the job log with me.")
+    pred = Assistant(retriever, analyzer=LLMAnalyzer(client)).predict(t)
+    assert pred["clarity"]["is_clear"] is False
+    assert "client_says_info_missing" in pred["debug"]["signals"]["clarity_reasons"]
+
+
+def test_rate_limit_wait_never_passes_deadline(monkeypatch):
+    import time
+
+    import solution.llm as llm_mod
+
+    monkeypatch.setattr(llm_mod, "_post", lambda req, timeout: (_ for _ in ()).throw(
+        llm_mod.urllib.error.HTTPError("u", 503, "busy", {}, None)))
+    client = llm_mod.GeminiClient(api_key="x", timeout_s=0.5, deadline_s=1.5)
+    client.limiter = llm_mod.RateLimiter(6)  # 10 s between requests: the retry must not wait for it
+    start = time.monotonic()
+    with pytest.raises(LLMError):
+        client.generate_json("s", "u", {})
+    assert time.monotonic() - start < 2.0

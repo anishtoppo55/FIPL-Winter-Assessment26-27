@@ -5,7 +5,7 @@ This exists to give an honest reference number. Later analyzers must beat it.
 import re
 from collections import Counter
 
-from solution import kb
+from solution import clarity, kb
 from solution.analyzers import Analysis
 from solution.config import MODULES
 
@@ -21,9 +21,6 @@ OUT_OF_SCOPE_PATTERNS = [
 
 TECH_HINTS = [r"\bafter (the )?update\b", r"\bsince the update\b", r"\bversion \d", r"\b9\.\d\.\d\b",
               r"\blog\b", r"\bservice\b.{0,20}\bstopped\b", r"\btimeout\b", r"\bdeadlock\b", r"\bstuck\b"]
-
-VAGUE_PHRASES = [r"\bnot working\b", r"\bpls check\b", r"\bplease check\b", r"\bhelp\b", r"\bissue\b",
-                 r"\bwrong\b", r"\bproblem\b", r"\bdoes ?n.?t work\b"]
 
 STRONG_MATCH = 10.0  # BM25 score above which we treat the top ticket as the same issue
 
@@ -48,18 +45,11 @@ def classify_module(ticket: dict, hits: list[dict]) -> str:
 
 def assess_clarity(ticket: dict, module: str) -> tuple[bool, list[str], str | None]:
     text = kb.ticket_text(ticket)
-    words = len(text.split())
-    has_code = bool(kb.extract_error_codes(text))
-    has_doc_ref = bool(re.search(r"\b[A-Z]{1,4}[-/]?\d{2,}\b|\b\d{3,}\b", text))
-    vague = _matches(VAGUE_PHRASES, text)
-    is_clear = has_code or (words >= 12 and not (vague and words < 20))
+    is_clear, _reasons, missing = clarity.decide(clarity.checks_from_phrases(text), text)
     if is_clear:
         return True, [], None
-    missing = []
-    if not has_code:
-        missing.append("exact error message or code")
-    if not has_doc_ref:
-        missing.append("document number or record affected")
+    if not kb.extract_error_codes(text):
+        missing = missing + ["exact error message or code"]
     missing.append("steps to reproduce and what you expected to happen")
     rewrite = (f"In the {module} module, when I [action] on [document number], I get the error "
                f"'[exact message/code]'. Expected: [what should happen]. It started on [date] "
