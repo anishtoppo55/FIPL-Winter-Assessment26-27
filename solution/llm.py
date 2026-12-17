@@ -48,7 +48,7 @@ class GeminiClient:
                  timeout_s: float | None = None, deadline_s: float | None = None):
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
-        self.timeout_s = timeout_s or float(os.environ.get("LLM_TIMEOUT_S", "7"))
+        self.timeout_s = timeout_s or float(os.environ.get("LLM_TIMEOUT_S", "11"))
         # Total time budget per ticket for the LLM, keeping us under the 15 s target.
         self.deadline_s = deadline_s or float(os.environ.get("LLM_DEADLINE_S", "12.5"))
         self.price_in = float(os.environ.get("PRICE_INPUT_PER_M", "0"))

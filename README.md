@@ -26,7 +26,7 @@ Get a Gemini API key from https://aistudio.google.com/. Every setting is listed 
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model used for analysis. |
 | `GEMINI_THINKING_LEVEL` | `minimal` | Gemini thinking level. Kept low for latency. |
 | `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `0.30`, `2.50` | USD per 1M tokens, used for `telemetry.cost_usd`. |
-| `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `7`, `12.5` | Per-request timeout and total LLM time budget per ticket. |
+| `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `11`, `12.5` | Per-request timeout and total LLM time budget per ticket. |
 | `GEMINI_RPM`, `WORKERS` | `12`, `1` | Client-side rate limit and parallel tickets. Free-tier keys return HTTP 429 above this rate. |
 | `ANALYZER` | `llm` | Set to `rules` to run the no-LLM baseline. |
 | `CANDIDATE_NAME` | (none) | Written into `metrics.json`. |
