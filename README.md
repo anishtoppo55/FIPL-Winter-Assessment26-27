@@ -15,19 +15,22 @@ git clone https://github.com/anishtoppo55/FIPL-Winter-Assessment26-27.git
 cd FIPL-Winter-Assessment26-27
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt                       # pytest, for the tests
-cp .env.example .env                                  # then set GEMINI_API_KEY (and CANDIDATE_NAME)
+cp .env.example .env                                  # then set GROQ_API_KEY (and CANDIDATE_NAME)
 ```
 
-Get a Gemini API key from https://aistudio.google.com/. Every setting is listed in [`.env.example`](.env.example). Real environment variables override `.env`.
+Get a Groq API key from https://console.groq.com/keys (the default provider). Gemini is still supported with `LLM_PROVIDER=gemini`. Every setting is listed in [`.env.example`](.env.example). Real environment variables override `.env`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | (none) | Required for the LLM step. Without it the system runs the rule baseline. |
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Model used for analysis. |
-| `GEMINI_THINKING_LEVEL` | `minimal` | Gemini thinking level. Kept low for latency. |
-| `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `0.30`, `2.50` | USD per 1M tokens, used for `telemetry.cost_usd`. |
-| `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `11`, `12.5` | Per-request timeout and total LLM time budget per ticket. |
-| `GEMINI_RPM`, `WORKERS` | `12`, `1` | Client-side rate limit and parallel tickets. Free-tier keys return HTTP 429 above this rate. |
+| `LLM_PROVIDER` | `groq` | `groq` (GPT-OSS on Groq) or `gemini`. |
+| `GROQ_API_KEY` | (none) | Required for the LLM step. Without the selected provider's key the system runs the rule baseline. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Model used for analysis. |
+| `GROQ_REASONING_EFFORT` | `low` | GPT-OSS reasoning effort. Kept low for latency. |
+| `GROQ_RPM`, `GROQ_TPM` | `30`, `8000` | Account quotas (free plan). Tickets queue between calls to stay under the token quota; this queue wait is reported as `debug.queue_wait_ms` and is not part of `telemetry.latency_ms`. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_RPM` | (none), `gemini-3.5-flash-lite`, `12` | Only used with `LLM_PROVIDER=gemini`. |
+| `PRICE_INPUT_PER_M`, `PRICE_OUTPUT_PER_M` | `0.15`, `0.60` | USD per 1M tokens for the chosen model, used for `telemetry.cost_usd`. |
+| `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `11`, `12.5` | Per-request timeout and hard total LLM time budget per ticket. |
+| `WORKERS` | `1` | Parallel tickets. |
 | `ANALYZER` | `llm` | Set to `rules` to run the no-LLM baseline. |
 | `CANDIDATE_NAME` | (none) | Written into `metrics.json`. |
 
@@ -73,14 +76,15 @@ solution/
   cli.py              index / predict / evaluate / view
   kb.py               loads past tickets + module notes (notes split into chunks; module from error-code prefix)
   retrieval.py        BM25 + exact error-code boost, deterministic JSON index in index/
-  analyzers/llm.py    one Gemini JSON-schema call per ticket, grounded in the retrieved sources
+  analyzers/llm.py    one LLM JSON-schema call per ticket, grounded in the retrieved sources
   analyzers/rules.py  rule baseline, also the fallback when the LLM call fails
   pipeline.py         code-level policy: visibility, citation filtering, unclear-ticket routing,
                       evidence-based confidence, schema validation, never-skip fallback, telemetry
   privacy.py          scrubs technical details from public text; allow-list view per role
   safety.py           prompt-injection flags and PII masking before text reaches the LLM
   audit.py            checks every prediction for developer-fix leaks to unauthorised viewers
-  llm.py              stdlib Gemini REST client: timeout, retry with backoff, rate limiter, token usage
+  llm.py              stdlib Groq + Gemini REST clients: strict JSON schema, hard deadline, retry,
+                      rate limiter, token-per-minute pacing, token usage
 ```
 
 Access control is enforced in `privacy.render_view` and depends only on `--role`, `--user` and `--assigned-to`. The ticket text has no effect on what a viewer can see.

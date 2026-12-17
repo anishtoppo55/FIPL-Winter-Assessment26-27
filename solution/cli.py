@@ -106,6 +106,7 @@ def cmd_evaluate(args) -> int:
     summary = {"metrics": result["metrics"], "module_accuracy": round(module_acc, 4),
                "p95_latency_ms": metrics.percentile(latencies, 95), "max_latency_ms": max(latencies),
                "share_under_15s": round(sum(l < 15000 for l in latencies) / len(latencies), 4),
+               "total_queue_wait_s": round(sum((p.get("debug") or {}).get("queue_wait_ms", 0) for p in preds) / 1000, 1),
                "llm_fallbacks": sum(d["model"].startswith("rules-fallback") for d in details),
                "privacy_problems": sum(len(d["privacy_problems"]) for d in details),
                "calibration": metrics.calibration(preds, golds)}

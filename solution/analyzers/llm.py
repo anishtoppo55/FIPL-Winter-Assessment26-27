@@ -1,4 +1,4 @@
-"""Gemini analyzer: one structured-output call per ticket, grounded in retrieved sources.
+"""LLM analyzer (Groq GPT-OSS or Gemini): one structured-output call per ticket, grounded in retrieved sources.
 
 The model proposes; code decides. Deterministic signals (error-code module, retrieval
 strength, neighbours' resolved_by_role) are combined with the model's answer in
@@ -9,7 +9,7 @@ import json
 from solution import kb, safety
 from solution.analyzers import Analysis, rules
 from solution.config import MODULES
-from solution.llm import GeminiClient
+from solution.llm import make_client
 
 SYSTEM_PROMPT = """You are an ERP support triage assistant. Modules: finance, inventory, sales, procurement, hr_payroll (use "other" if none fits).
 
@@ -77,8 +77,13 @@ def build_user_prompt(ticket: dict, hits: list[dict], injection_flags: list[str]
 
 
 class LLMAnalyzer:
-    def __init__(self, client: GeminiClient | None = None):
-        self.client = client or GeminiClient()
+    def __init__(self, client=None):
+        self.client = client or make_client()
+
+    def pace(self) -> float:
+        """Queue wait before a ticket starts (token-per-minute quota). Not part of ticket latency."""
+        pace = getattr(self.client, "pace", None)
+        return pace() if pace else 0.0
 
     def __call__(self, ticket: dict, hits: list[dict]) -> Analysis:
         flags = safety.detect_injection(kb.ticket_text(ticket))

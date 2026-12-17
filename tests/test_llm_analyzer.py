@@ -106,7 +106,7 @@ def test_llm_deadline_is_a_hard_limit(monkeypatch):
     import solution.llm as llm_mod
 
     monkeypatch.setattr(llm_mod, "_post", lambda req, timeout: time.sleep(5))
-    client = llm_mod.GeminiClient(api_key="x", timeout_s=0.6, deadline_s=1.0)
+    client = llm_mod.GroqClient(api_key="x", timeout_s=0.6, deadline_s=1.0)
     client.limiter = llm_mod.RateLimiter(0)
     start = time.monotonic()
     with pytest.raises(LLMError):
@@ -121,9 +121,67 @@ def test_rate_limit_wait_never_passes_deadline(monkeypatch):
 
     monkeypatch.setattr(llm_mod, "_post", lambda req, timeout: (_ for _ in ()).throw(
         llm_mod.urllib.error.HTTPError("u", 503, "busy", {}, None)))
-    client = llm_mod.GeminiClient(api_key="x", timeout_s=0.5, deadline_s=1.5)
+    client = llm_mod.GroqClient(api_key="x", timeout_s=0.5, deadline_s=1.5)
     client.limiter = llm_mod.RateLimiter(6)  # 10 s between requests: the retry must not wait for it
     start = time.monotonic()
     with pytest.raises(LLMError):
         client.generate_json("s", "u", {})
     assert time.monotonic() - start < 2.0
+
+
+def test_strict_schema_conversion():
+    from solution.analyzers.llm import RESPONSE_SCHEMA
+    from solution.llm import to_strict_json_schema
+
+    strict = to_strict_json_schema(RESPONSE_SCHEMA)
+    assert strict["type"] == "object" and strict["additionalProperties"] is False
+    assert set(strict["required"]) == set(strict["properties"])  # strict mode: every field required
+    assert strict["properties"]["fix_steps"] == {"type": "array", "items": {"type": "string"}}
+    assert strict["properties"]["module"]["enum"][-1] == "other"
+
+
+def test_groq_request_and_parse(monkeypatch):
+    import solution.llm as llm_mod
+
+    seen = {}
+
+    def fake_post(req, timeout):
+        seen["body"] = json.loads(req.data)
+        seen["auth"] = req.get_header("Authorization")
+        return {"choices": [{"message": {"content": json.dumps({"ok": True})}}],
+                "usage": {"prompt_tokens": 1800, "completion_tokens": 400}}
+
+    monkeypatch.setattr(llm_mod, "_post", fake_post)
+    client = llm_mod.GroqClient(api_key="k", model="openai/gpt-oss-120b")
+    out, i, o = client.generate_json("sys", "usr", {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}})
+    assert out == {"ok": True} and (i, o) == (1800, 400)
+    assert seen["auth"] == "Bearer k"
+    rf = seen["body"]["response_format"]["json_schema"]
+    assert rf["strict"] is True and rf["schema"]["properties"]["ok"] == {"type": "boolean"}
+    assert client.budget.events[-1][1] == 2200  # tokens recorded for pacing
+
+
+def test_token_budget_paces_between_tickets(monkeypatch):
+    import solution.llm as llm_mod
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(llm_mod.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    budget = llm_mod.TokenBudget(tpm=8000, safety=1.0)
+    assert budget.pace() == 0.0
+    for _ in range(3):
+        budget.record(2500)
+    waited = budget.pace()  # 7500 used + 2500 estimate > 8000: wait for the oldest call to age out
+    assert 59 < waited < 61
+
+
+def test_provider_selection(monkeypatch):
+    import solution.llm as llm_mod
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    assert isinstance(llm_mod.make_client(), llm_mod.GeminiClient)
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    assert isinstance(llm_mod.make_client(), llm_mod.GroqClient)
+    monkeypatch.setenv("LLM_PROVIDER", "other")
+    with pytest.raises(ValueError):
+        llm_mod.make_client()

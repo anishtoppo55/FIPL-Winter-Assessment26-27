@@ -5,6 +5,7 @@ Analyzer output is treated as a proposal. Everything that must be guaranteed
 policy, confidence) is decided here in code.
 """
 import os
+import sys
 import time
 import traceback
 
@@ -187,9 +188,13 @@ def fallback_prediction(ticket_id: str, reason: str) -> dict:
 
 
 def default_analyzer():
-    """ANALYZER=rules forces the baseline; otherwise Gemini when a key is configured."""
-    from solution.llm import GeminiClient
-    if os.environ.get("ANALYZER", "llm") == "rules" or not GeminiClient().available:
+    """ANALYZER=rules forces the baseline; otherwise the LLM_PROVIDER client when its key is set."""
+    from solution.llm import make_client
+    if os.environ.get("ANALYZER", "llm") == "rules":
+        return rules.analyze
+    client = make_client()
+    if not client.available:
+        print(f"warning: {client.key_env} is not set; using the rule baseline (no LLM)", file=sys.stderr)
         return rules.analyze
     from solution.analyzers.llm import LLMAnalyzer
     return LLMAnalyzer()
@@ -201,6 +206,10 @@ class Assistant:
         self.analyzer = analyzer or default_analyzer()
 
     def predict(self, ticket: dict) -> dict:
+        # Batch queueing for the provider's token quota happens before the ticket's clock starts
+        # and is reported separately as debug.queue_wait_ms.
+        pace = getattr(self.analyzer, "pace", None)
+        queue_wait_ms = round(pace() * 1000, 1) if pace else 0.0
         start = time.perf_counter()
         ticket_id = str(ticket.get("ticket_id") or "UNKNOWN")
         a = None
@@ -225,6 +234,7 @@ class Assistant:
             "cost_usd": round(a.cost_usd, 6) if a else 0.0,
             "model": a.model if a else "none",
         }
+        pred.setdefault("debug", {})["queue_wait_ms"] = queue_wait_ms
         errs = schema.prediction_errors(pred)
         if errs:
             bad = fallback_prediction(ticket_id, "output failed schema check")
