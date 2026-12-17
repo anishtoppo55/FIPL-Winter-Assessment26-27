@@ -338,3 +338,22 @@ Fixtures: `tests/data/clarity_dev_tickets.json`, 24 new tickets labelled before 
 
 Every prediction line was schema-valid, and the per-ticket results (solvable, clarity, routing, module, citations) are identical to the baseline runs. Every criterion passed on both sets, so F1–F8 are **accepted**. The gate runs did not write `submission/metrics.json`. Live requests used: 84 (24 + 24 fixtures, 20 practice, 16 extra).
 
+
+### 10.4 Frozen implementation and independent held-out test (Stage 5)
+
+The implementation was frozen at commit `bd00709d3f5229d5bfd317abafb4efe8f6d15546` (18 Dec, 03:19 IST, clean working tree). After the freeze, only documentation changed. The test suite on that commit: 99 passed.
+
+**Labeling provenance.** The held-out set has 34 new tickets (T-52001 to T-52034). They were labeled by a separate workflow agent (step `heldout-label`, an Anthropic Claude model) that did not write or tune the implementation. All labels were written before any prediction existed. The labeler did not read `solution/`, the other test files, this log, or any run output, and did not run the system. It read the assignment docs, the input schema, the knowledge base, and the practice set (for label conventions only). The file's sha256 (`76b8982f…d18ee1`) was checked against the provenance record before the run. Label distribution: is_clear true 26 / false 8, solvable true 28 / false 6, requires_technical_team true 6 / false 28. The portal `module` field is wrong or null on 14 tickets.
+
+**Extra set on the frozen commit.** Commit e19a887 (cancelling queued LLM requests after a ticket timeout) changed `solution/llm.py` after the Stage 3 gate. The extra set was therefore run once more on the frozen commit and judged with the predeclared regression rule.
+
+| Set | Run | solvability | clarity_f1 | routing_f1 | citation | avg_cost | p95 | module | fallbacks | privacy |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Extra | Frozen | 1.0 | 1.0 | 1.0 | 0.9231 | 0.0009 | 7.2 s | 0.875 | 0 | 0 |
+| Held-out | Frozen, single run | 1.0 | 0.7143 | 1.0 | 1.0 | 0.0009 | 5.6 s | 0.9706 | 0 | 0 |
+
+The extra-set per-ticket results are identical to the Stage 3 gate. It passed every criterion of the regression rule.
+
+The held-out set was evaluated exactly once. Nothing was changed in response to its results, and its labels were not edited. All 34 tickets were processed by `gemini-3.1-flash-lite`, with no LLM fallbacks and no privacy audit problems. Max latency was 5.8 s, and 100% of tickets finished under 15 s. Clarity errors: 3 tickets labeled unclear were predicted clear, and 1 ticket labeled clear was predicted unclear.
+
+Live requests used in Stage 5: 50 (16 extra, 34 held-out).
