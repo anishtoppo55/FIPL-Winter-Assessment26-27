@@ -357,3 +357,14 @@ The extra-set per-ticket results are identical to the Stage 3 gate. It passed ev
 The held-out set was evaluated exactly once. Nothing was changed in response to its results, and its labels were not edited. All 34 tickets were processed by `gemini-3.1-flash-lite`, with no LLM fallbacks and no privacy audit problems. Max latency was 5.8 s, and 100% of tickets finished under 15 s. Clarity errors: 3 tickets labeled unclear were predicted clear, and 1 ticket labeled clear was predicted unclear.
 
 Live requests used in Stage 5: 50 (16 extra, 34 held-out).
+
+### 10.5 Official run declaration (Stage 6)
+
+- Commit: `dc29fafcb7c69f73007535eb4760573bc917bbb7` (branch final-hardening, clean tracked tree)
+- Declared at: 2026-12-18 03:30 IST, before the run
+- Why a run is needed: `git diff --stat f9c1effd7886d7cb23af145c81dbecf9bc9df699..HEAD` lists prediction code changes in `solution/` (analyzers/llm.py, analyzers/rules.py, clarity.py, cli.py, kb.py, llm.py, pipeline.py, privacy.py, retrieval.py, safety.py).
+- Configuration (from `.env`, key values not recorded): LLM_PROVIDER=gemini, GEMINI_MODEL=gemini-3.1-flash-lite, GEMINI_THINKING_LEVEL=minimal, GEMINI_RPM=12, PRICE_INPUT_PER_M=0.25, PRICE_OUTPUT_PER_M=1.50, GEMINI_API_KEY set (value not shown). Unset in `.env`, so code defaults apply: ANALYZER=llm, WORKERS=1, LLM_TIMEOUT_S and LLM_DEADLINE_S at their solution/llm.py defaults. Groq not used.
+- Working directory: `.worktrees/final-hardening`
+- Index: `env -u PYTHONPATH python3 -m solution index --tickets data/tickets/past_tickets.json`
+- Command: `env -u PYTHONPATH python3 -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json`
+- This single run is the official one, whatever its result. It will not be rerun or cherry-picked; if it has LLM fallbacks or provider errors, the user decides what happens next, and any new run is declared in writing first.
