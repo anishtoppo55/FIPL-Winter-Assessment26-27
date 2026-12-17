@@ -2,6 +2,8 @@
 
 Analyses ERP support tickets. For each ticket it decides whether AI should handle it, whether it is clear, which module it belongs to and whether a developer is needed. It proposes a solution with citations from the knowledge base. Developer-only fixes are visible only to the assigned developer.
 
+- Project overview (architecture, policies, results): [`docs/PROJECT.md`](docs/PROJECT.md)
+- Experiments and decisions log: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)
 - Assignment brief: [`docs/ASSIGNMENT.md`](docs/ASSIGNMENT.md)
 - Output format and commands: [`docs/BUILD.md`](docs/BUILD.md)
 - Report and metrics: [`submission/`](submission/)
