@@ -6,6 +6,9 @@ index/
 runs/
 predictions.jsonl
 my_tickets.jsonl
+my_test.jsonl
+my_preds.jsonl
+predictions_rules.jsonl
 .agents/
 .worktrees/
 docs/ASSIGNMENT.md
