@@ -15,7 +15,7 @@ Requires Python 3.10 or newer and a Gemini API key (free at https://aistudio.goo
 ```bash
 git clone https://github.com/anishtoppo55/FIPL-Winter-Assessment26-27.git
 cd FIPL-Winter-Assessment26-27
-python3 -m venv .venv
+python3 -m venv .venv                     # Windows PowerShell: python -m venv .venv
 source .venv/bin/activate                 # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env                      # Windows: copy .env.example .env
@@ -74,7 +74,9 @@ Notes:
 ```bash
 python -m solution predict --input examples/sample_tickets.jsonl --output predictions.jsonl
 python scripts/summarize.py predictions.jsonl                    # one line per ticket
-sed -n 2p predictions.jsonl | python -m json.tool                # full JSON of the 2nd prediction
+# full JSON of the 2nd prediction
+sed -n 2p predictions.jsonl | python -m json.tool                # Windows PowerShell: (Get-Content predictions.jsonl)[1] | python -m json.tool
+               
 ```
 
 `summarize.py` shows the model per ticket. `rules-fallback (...)` means the LLM call failed (timeout, quota, outage) and the rule baseline answered; the reason is in the prediction's `debug.signals.llm_error`. `debug.confidence_parts` shows how the confidence was computed.
@@ -146,7 +148,7 @@ Every setting is listed in [`.env.example`](.env.example). Real environment vari
 | `LLM_TIMEOUT_S`, `LLM_DEADLINE_S` | `11`, `12.5` | Per-request timeout and hard total LLM time budget per ticket. |
 | `WORKERS` | `1` | Parallel tickets. Keep 1 on a free-tier key. |
 | `ANALYZER` | `llm` | Set to `rules` to run the no-LLM baseline. |
-| `CANDIDATE_NAME` | (none) | Written into `metrics.json`. |
+| `CANDIDATE_NAME` | Anish Deep Toppo | Written into `metrics.json`. |
 
 ## Troubleshooting
 
