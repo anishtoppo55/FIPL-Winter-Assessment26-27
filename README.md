@@ -157,7 +157,7 @@ Every setting is listed in [`.env.example`](.env.example). Real environment vari
 | `index not found` or `index ... is from an older version` | Run `python -m solution index --tickets data/tickets/past_tickets.json`. |
 | Many tickets show `rules-fallback (LLMError)` | The provider returned HTTP 429 (quota: the Gemini free tier allows 500 requests per day per model), 503 (overloaded) or timed out. Wait and re-run, or use a key with billing enabled. |
 | HTTP 403 "free tier is not available for this project" | That Google project has no free tier. Enable billing on it or use a key from another project. |
-| Every prediction has a `UNKNOWN-LINE-n` ID and `visibility: manual` | The input file could not be parsed as JSON lines. Check one line with `python -m json.tool`. (Before commit after `a4f3fbd`, files written by Windows PowerShell 5.1's `>` redirect, which uses UTF-16, caused this; `predict` now reads them.) |
+| Every prediction has a `UNKNOWN-LINE-n` ID and `visibility: manual` | The input file could not be parsed as JSON lines. Check one line with `python -m json.tool`. Older versions of this repository failed this way on files written by Windows PowerShell 5.1's `>` redirect (UTF-16); `predict` now reads them. Pull the latest code. |
 | pytest fails with `No module named 'yaml'` from `/opt/ros/...` | A ROS install on `PYTHONPATH` loads its own pytest plugins. Run `env -u PYTHONPATH python -m pytest -q`. |
 
 ## How it works (code map)
