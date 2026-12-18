@@ -8,3 +8,15 @@ predictions.jsonl
 my_tickets.jsonl
 .agents/
 .worktrees/
+docs/ASSIGNMENT.md
+
+
+
+# Local tooling and test caches
+.vscode/
+.idea/
+.kiro/
+.pytest_cache/
+.fresh_clone/
+*.egg-info/
+.DS_Store
