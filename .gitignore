@@ -20,3 +20,6 @@ docs/ASSIGNMENT.md
 .fresh_clone/
 *.egg-info/
 .DS_Store
+
+# Assignment brief (kept locally, not published)
+docs/ASSIGNMENT.md

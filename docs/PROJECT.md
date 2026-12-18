@@ -7,7 +7,7 @@ This is repository documentation. It is not `submission/report.md`, which the as
 Related documents:
 - `README.md`: setup, commands, settings, code map.
 - `docs/EXPERIMENTS.md`: every experiment in order, with numbers and decisions.
-- `docs/ASSIGNMENT.md`, `docs/BUILD.md`, `validation/VALIDATION.md`: the assignment.
+- `docs/BUILD.md`, `docs/REPORT.md`, `validation/VALIDATION.md`: the assignment's build, report and metric rules.
 - `.agents/tasks/final-hardening/` (gitignored): the final review, defect list and run evidence.
 
 ## 1. What the system does

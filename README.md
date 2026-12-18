@@ -4,7 +4,6 @@ Analyses ERP support tickets. For each ticket it decides whether AI should handl
 
 - Project overview (architecture, policies, results): [`docs/PROJECT.md`](docs/PROJECT.md)
 - Experiments and decisions log: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)
-- Assignment brief: [`docs/ASSIGNMENT.md`](docs/ASSIGNMENT.md)
 - Output format and commands: [`docs/BUILD.md`](docs/BUILD.md)
 - Report and metrics: [`submission/`](submission/)
 
