@@ -329,3 +329,24 @@ def test_real_kb_id_not_retrieved_is_not_cited(retriever):
     pred = _predict(retriever, RawClient({**BASE, "used_source_ids": [other, "T-10002"], "best_match_id": other}))
     cited = [c["id"] for c in pred["citations"]]
     assert other not in cited and "T-10002" in cited
+
+
+def test_predict_reads_utf16_input_from_windows_powershell(tmp_path):
+    """PowerShell 5.1 `>` writes UTF-16 LE with a BOM and CRLF line endings."""
+    import codecs
+    import json as _json
+
+    from solution import cli as _cli
+
+    tickets = [{"ticket_id": f"T-9950{i}", "created_at": "2026-12-18T10:00:00Z", "client_id": "C-1",
+                "subject": "s", "description": "Bill cannot post FIN-AP-217 – old month"} for i in range(3)]
+    text = "\r\n".join(_json.dumps(t, ensure_ascii=False) for t in tickets) + "\r\n"
+    for name, data in [("bom.jsonl", codecs.BOM_UTF16_LE + text.encode("utf-16-le")),
+                       ("le.jsonl", text.encode("utf-16-le")),
+                       ("be.jsonl", text.encode("utf-16-be")),
+                       ("utf8.jsonl", text.encode("utf-8"))]:
+        path = tmp_path / name
+        path.write_bytes(data)
+        rows = list(_cli._read_jsonl(path))
+        assert [tid for _, tid in rows] == ["T-99500", "T-99501", "T-99502"], name
+        assert all(t is not None and t["description"].endswith("old month") for t, _ in rows), name

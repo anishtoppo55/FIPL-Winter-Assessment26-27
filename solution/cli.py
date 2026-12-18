@@ -31,9 +31,23 @@ def cmd_index(args) -> int:
     return 0
 
 
+def _sniff_encoding(path: Path) -> str:
+    """UTF-8 (with or without BOM) by default. UTF-16 is detected from its BOM or NUL-byte
+    pattern: Windows PowerShell 5.1's `>` redirect writes UTF-16 LE with a BOM."""
+    with path.open("rb") as f:
+        head = f.read(4)
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return "utf-16"
+    if len(head) >= 2 and head[1:2] == b"\x00" and head[:1] != b"\x00":
+        return "utf-16-le"
+    if len(head) >= 2 and head[:1] == b"\x00" and head[1:2] != b"\x00":
+        return "utf-16-be"
+    return "utf-8-sig"
+
+
 def _read_jsonl(path: Path):
     """Yield (ticket_or_None, raw_id) per non-empty line; bad lines still produce an output row."""
-    with path.open(encoding="utf-8-sig", errors="replace") as f:
+    with path.open(encoding=_sniff_encoding(path), errors="replace") as f:
         for lineno, line in enumerate(f, 1):
             if not line.strip():
                 continue

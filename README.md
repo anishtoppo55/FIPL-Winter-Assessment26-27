@@ -39,7 +39,7 @@ Run from the repository root, after the quick-start setup.
 python -m solution index --tickets data/tickets/past_tickets.json
 
 # 2. Analyse tickets: JSONL in (data/schema/ticket_input.schema.json), JSONL out, exactly one line per input line.
-python -c "import json; [print(json.dumps(i['input'])) for i in json.load(open('data/tickets/practice_tickets.json'))]" > my_tickets.jsonl
+python -c "import json; open('my_tickets.jsonl','w',encoding='utf-8').writelines(json.dumps(i['input'])+'\n' for i in json.load(open('data/tickets/practice_tickets.json',encoding='utf-8')))"
 python -m solution predict --input my_tickets.jsonl --output predictions.jsonl
 
 # 3. Compute the five metrics on a gold file (runs the system on every input) and write metrics.json.
@@ -55,6 +55,7 @@ Notes:
 - `docs/BUILD.md` uses `T-90001` as its `view` example; that ID is not in the practice set, so `view` prints `ticket T-90001 not found`. Use any ID from your predictions file, e.g. `T-20003` (a technical ticket).
 - `evaluate` also writes diagnostics to `runs/` (gitignored): per-ticket predictions and `runs/<gold-name>_details.json` with gold comparisons, p95 latency, LLM fallbacks, a privacy audit and a confidence calibration table.
 - `evaluate` refuses to run (exit code 3) if any gold ticket is found in the knowledge-base index.
+- The first line of command 2 writes `my_tickets.jsonl` from Python, so it works the same in bash, cmd and PowerShell. `predict` reads UTF-8 (with or without BOM) and UTF-16 input, so a file made with PowerShell's `>` redirect also works.
 
 ## Trying it by hand
 
@@ -156,6 +157,7 @@ Every setting is listed in [`.env.example`](.env.example). Real environment vari
 | `index not found` or `index ... is from an older version` | Run `python -m solution index --tickets data/tickets/past_tickets.json`. |
 | Many tickets show `rules-fallback (LLMError)` | The provider returned HTTP 429 (quota: the Gemini free tier allows 500 requests per day per model), 503 (overloaded) or timed out. Wait and re-run, or use a key with billing enabled. |
 | HTTP 403 "free tier is not available for this project" | That Google project has no free tier. Enable billing on it or use a key from another project. |
+| Every prediction has a `UNKNOWN-LINE-n` ID and `visibility: manual` | The input file could not be parsed as JSON lines. Check one line with `python -m json.tool`. (Before commit after `a4f3fbd`, files written by Windows PowerShell 5.1's `>` redirect, which uses UTF-16, caused this; `predict` now reads them.) |
 | pytest fails with `No module named 'yaml'` from `/opt/ros/...` | A ROS install on `PYTHONPATH` loads its own pytest plugins. Run `env -u PYTHONPATH python -m pytest -q`. |
 
 ## How it works (code map)
